@@ -442,7 +442,7 @@ function collectFeatured(songName: string): string[] {
 
 /**
  * Builds the title tag for a downloaded song, e.g.
- * "Ye - ⭐ Hurricane [V3]\n(Alt Name)\n(feat. The Weeknd)" → "Hurricane (ft. The Weeknd) [V3] [BEST OF]".
+ * "Ye - ⭐ Hurricane [V3]\n(Alt Name)\n(feat. The Weeknd)" → "Hurricane (feat. The Weeknd) [V3] [BEST OF]".
  * Alt-name lines and credit groups are dropped; version brackets and tags are kept.
  */
 export function buildTitleTag(songName: string, includeFeatures = true, keepEmojis = false): string {
@@ -464,7 +464,7 @@ export function buildTitleTag(songName: string, includeFeatures = true, keepEmoj
 
   const featured = includeFeatures ? collectFeatured(songName) : [];
   const parts = [base];
-  if (featured.length) parts.push(`(ft. ${featured.join(', ')})`);
+  if (featured.length) parts.push(`(feat. ${featured.join(', ')})`);
   parts.push(...brackets, ...tags);
   return parts.join(' ');
 }
