@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { LogIn, LogOut, RefreshCw, ExternalLink, User, X } from 'lucide-react';
 import { SiSpotify, SiLastdotfm } from 'react-icons/si';
 import { activeConfig } from '../artists/activeConfig';
-import { applyLinkedServices, startSpotifyAccountLink, type LinkedServices } from '../accountServices';
+import { applyLinkedServices, startSpotifyAccountLink, verifySpotifySession, type LinkedServices } from '../accountServices';
 import { applyCloudTrackerData } from '../dataSync';
 
 const API = 'https://unvaulted.cc';
@@ -155,8 +155,10 @@ export function VaultGoldSection({ matchesSearch }: { matchesSearch: (s: string)
     const l: VGLinked = data.linked ?? {};
     setLinked(l);
 
-    const { synced, spotifyExpired } = applyLinkedServices(l);
+    const { synced, spotifyExpired: tokenExpired } = applyLinkedServices(l);
+    const spotifyExpired = tokenExpired || (synced.includes('Spotify') && !(await verifySpotifySession()));
     if (spotifyExpired) {
+      window.dispatchEvent(new CustomEvent('vg-synced'));
       setSyncing(false);
       setSyncMsg('Spotify session expired — re-link Spotify at unvaulted.cc/account');
       setTimeout(() => setSyncMsg(''), 6000);

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, RefreshCw, X } from 'lucide-react';
 import { SiSpotify } from 'react-icons/si';
 import { isSpotifyLoggedIn } from '../spotify';
-import { applyLinkedServices, fetchLinkedServices, getAccountToken, startSpotifyAccountLink } from '../accountServices';
+import { applyLinkedServices, fetchLinkedServices, getAccountToken, startSpotifyAccountLink, verifySpotifySession } from '../accountServices';
 
 // Popup on the Released tab that promotes linking Spotify to the UNVAULTED
 // account. If the account already has Spotify linked but this browser isn't
@@ -28,6 +28,8 @@ export function SpotifyLinkPopup() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const modeRef = useRef<Mode | null>(null);
+  modeRef.current = mode;
 
   const sync = async () => {
     setBusy(true);
@@ -37,9 +39,20 @@ export function SpotifyLinkPopup() {
       if (!linked) { setMsg('Sync failed. Try again, or sync from Settings.'); return; }
       if (!linked.spotify) { setMode('link'); setMsg('Spotify isn\'t linked to your account yet.'); return; }
       const { synced, spotifyExpired } = applyLinkedServices(linked);
-      if (spotifyExpired) { setMode('link'); setMsg('Your Spotify session expired. Link it again to keep listening.'); return; }
-      if (synced.length) window.dispatchEvent(new CustomEvent('vg-synced'));
+      const expiredMsg = 'Your Spotify session expired. Link it again to keep listening.';
+      if (spotifyExpired) { setMode('link'); setMsg(expiredMsg); return; }
+      // The account's copy of the Spotify session can be stale; check it
+      // before handing it to the player, or released songs get stuck on a
+      // player that never connects.
+      if (!(await verifySpotifySession())) {
+        window.dispatchEvent(new CustomEvent('vg-synced'));
+        setMode('link');
+        setMsg(expiredMsg);
+        return;
+      }
+      modeRef.current = 'done';
       setMode('done');
+      if (synced.length) window.dispatchEvent(new CustomEvent('vg-synced'));
       setTimeout(() => setOpen(false), 1800);
     } catch {
       setMsg('Sync failed. Try again, or sync from Settings.');
@@ -80,14 +93,14 @@ export function SpotifyLinkPopup() {
 
   // Close if Spotify gets connected somewhere else (Settings, another tab).
   useEffect(() => {
-    const refresh = () => { if (isSpotifyLoggedIn()) setOpen(o => (o && mode !== 'done' ? false : o)); };
+    const refresh = () => { if (isSpotifyLoggedIn() && modeRef.current !== 'done') setOpen(false); };
     window.addEventListener('vg-synced', refresh);
     window.addEventListener('storage', refresh);
     return () => {
       window.removeEventListener('vg-synced', refresh);
       window.removeEventListener('storage', refresh);
     };
-  }, [mode]);
+  }, []);
 
   // Escape closes it like "Not now".
   useEffect(() => {

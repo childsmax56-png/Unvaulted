@@ -1,6 +1,8 @@
 // Shared UNVAULTED-account ↔ streaming-service helpers, used by the Settings
 // account section and the Spotify link banner on the Unreleased tab.
 
+import { clearSpotifySession, getSpotifyToken } from './spotify';
+
 export const ACCOUNT_API = 'https://unvaulted.cc';
 
 export interface LinkedServices {
@@ -33,10 +35,13 @@ export function startSpotifyAccountLink(): void {
 
 // Copies account-linked service credentials into this browser's localStorage.
 // Returns the services synced, or spotifyExpired when the stored Spotify
-// session is too old to use (the user needs to re-link).
+// session can't be used (access token expired and no refresh token to renew
+// it; the user needs to re-link). An expired access token alone is fine: the
+// browser refreshes it on first use.
 export function applyLinkedServices(l: LinkedServices): { synced: string[]; spotifyExpired: boolean } {
   const synced: string[] = [];
-  const spotifyExpired = !!(l.spotify?.expires_at && Date.now() > l.spotify.expires_at - 30 * 1000);
+  const spotifyExpired = !!(l.spotify?.expires_at && !l.spotify.refresh_token
+    && Date.now() > l.spotify.expires_at - 30 * 1000);
   if (l.spotify?.access_token && !spotifyExpired) {
     localStorage.setItem('spotify_access_token', l.spotify.access_token);
     localStorage.setItem('spotify_refresh_token', l.spotify.refresh_token);
@@ -50,4 +55,19 @@ export function applyLinkedServices(l: LinkedServices): { synced: string[]; spot
     synced.push('Last.fm');
   }
   return { synced, spotifyExpired };
+}
+
+// Checks that the Spotify session now in localStorage actually works
+// (refreshing the access token if needed). The copy stored on the account can
+// be stale — Spotify rotates refresh tokens, so one used on another device is
+// dead. A dead session is cleared so the app falls back to Spotify embeds
+// instead of a player that never connects. Network errors count as OK.
+export async function verifySpotifySession(): Promise<boolean> {
+  const token = await getSpotifyToken();
+  if (!token) { clearSpotifySession(); return false; }
+  try {
+    const res = await fetch('https://api.spotify.com/v1/me', { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status === 401 || res.status === 403) { clearSpotifySession(); return false; }
+  } catch { /* offline/blocked: let the player try */ }
+  return true;
 }

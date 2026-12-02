@@ -91,14 +91,20 @@ export function useSpotify(enabled: boolean): { state: SpotifyState; controls: S
 
   useEffect(() => {
     if (!enabled) return;
+    // A sync toggles `enabled` off and on quickly; an init still in flight from
+    // the previous run must not create a second, never-disconnected player.
+    let cancelled = false;
 
     const init = async () => {
+      if (cancelled) return;
       const token = await getSpotifyToken();
+      if (cancelled) return;
       if (!token) { setState(s => ({ ...s, error: 'Spotify session expired — sync UNVAULTED Accounts again.' })); return; }
 
       // Validate token before SDK init (Premium is enforced by the SDK's account_error event)
       try {
         const meRes = await fetch('https://api.spotify.com/v1/me', { headers: { Authorization: `Bearer ${token}` } });
+        if (cancelled) return;
         if (!meRes.ok) { clearSpotifySession(); setState(s => ({ ...s, error: 'Spotify token invalid — please reconnect.' })); return; }
       } catch { setState(s => ({ ...s, error: 'Could not verify Spotify account.' })); return; }
 
@@ -176,6 +182,7 @@ export function useSpotify(enabled: boolean): { state: SpotifyState; controls: S
     }
 
     return () => {
+      cancelled = true;
       playerRef.current?.disconnect();
       playerRef.current = null;
       setState(INITIAL_STATE);

@@ -3463,7 +3463,9 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
                   eras={erasArray}
                   releasedData={withTags(releasedData)}
                   searchQuery={searchQuery}
-                  spotifyLoggedIn={spotifyLoggedIn}
+                  // A player that failed (dead session, no Premium) falls back to
+                  // Spotify embeds instead of blocking every Spotify link.
+                  spotifyLoggedIn={spotifyLoggedIn && !spotifyState.error}
                   spotifyReady={spotifyState.isReady}
                   onPlaySpotify={handlePlaySpotifyTrack}
                   youtubeReady={youtubeState.isReady}
