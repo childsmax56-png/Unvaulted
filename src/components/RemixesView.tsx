@@ -1,7 +1,11 @@
 import { motion } from 'motion/react';
-import { useMemo, useState } from 'react';
-import { ExternalLink, Calendar, Clock, ListMusic } from 'lucide-react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { ExternalLink, Calendar, Clock, ListMusic, Play, Pause } from 'lucide-react';
 import { Chip, EraThumb, Milestones, PageHeader, hostOf, useLiveJson, type Milestone } from './sheetCollections';
+import type { Era, Song } from '../types';
+import { activeConfig } from '../artists/activeConfig';
+import { isDirectlyPlayableAudio } from '../player/audioStore';
+import { getCachedFileKind, isNonPlayableKind, isProbeableLink, probeFileKind } from '../fileKind';
 
 // Mirrors functions/api/[artist]/_liveRemixes.ts.
 export interface RemixSong {
@@ -40,6 +44,19 @@ export interface RemixesData {
 }
 
 const EMPTY: RemixesData = { fields: [], notes: [], parts: [] };
+
+// The first link the site's own player can stream (pillows, pixeldrain,
+// imgur.gg, Drive, Kraken, direct audio files); '' when there's none.
+const playableUrl = (s: RemixSong): string =>
+  s.links.find(l => isDirectlyPlayableAudio(l) && !/\.(zip|rar|7z)(\?|$)/i.test(l)) ?? '';
+
+interface PlayApi {
+  play: (song: RemixSong, eraName: string) => void;
+  currentUrl: string;
+  isPlaying: boolean;
+}
+
+const PlayCtx = createContext<PlayApi | null>(null);
 
 const QUALITY_STYLES: [RegExp, string][] = [
   [/lossless|flac/i, 'text-sky-300 bg-sky-500/10 border-sky-500/25'],
@@ -80,7 +97,16 @@ const distinct = (data: RemixesData, key: 'quality' | 'available') => {
   return out;
 };
 
-export function RemixesView({ searchQuery }: { searchQuery: string }) {
+export interface RemixesViewProps {
+  searchQuery: string;
+  eras: Era[];
+  onPlaySong: (song: Song, era: Era, contextTracks?: Song[]) => void;
+  onTogglePlay: () => void;
+  currentSong: Song | null;
+  isPlaying: boolean;
+}
+
+export function RemixesView({ searchQuery, eras, onPlaySong, onTogglePlay, currentSong, isPlaying }: RemixesViewProps) {
   const { data, loading, failed } = useLiveJson<RemixesData>('remixes', EMPTY);
   const [quality, setQuality] = useState('');
   const [available, setAvailable] = useState('');
@@ -116,12 +142,60 @@ export function RemixesView({ searchQuery }: { searchQuery: string }) {
       .filter(p => p.eras.length);
   }, [data, query, quality, available]);
 
+  const eraFor = useCallback((name: string): Era => {
+    const known = eras.find(e => e.name === name);
+    const image = activeConfig.CUSTOM_IMAGES?.[name] || known?.image;
+    return known ? { ...known, image } : ({ name, image, data: {} } as unknown as Era);
+  }, [eras]);
+
+  const toSong = useCallback((s: RemixSong, eraName: string): Song => {
+    const era = eraFor(eraName);
+    return {
+      name: s.name,
+      extra: s.extra || undefined,
+      description: s.notes || undefined,
+      track_length: s.length || undefined,
+      leak_date: s.date || undefined,
+      file_date: s.fileDate || undefined,
+      available_length: s.available || undefined,
+      quality: s.quality || undefined,
+      url: playableUrl(s),
+      image: era.image,
+      realEra: era,
+    };
+  }, [eraFor]);
+
+  // Everything streamable in the current (filtered) view, in page order, so
+  // next / previous walk the list the listener is looking at.
+  const queue = useMemo(
+    () => parts.flatMap(p => p.eras.flatMap(e => e.groups.flatMap(g =>
+      g.songs.filter(s => playableUrl(s)).map(s => toSong(s, e.name))))),
+    [parts, toSong],
+  );
+
+  const currentUrl = currentSong?.url || currentSong?.urls?.[0] || '';
+  const play = useCallback(async (s: RemixSong, eraName: string) => {
+    const url = playableUrl(s);
+    if (!url) return;
+    if (url === currentUrl) { onTogglePlay(); return; }
+    // pillows / imgur.gg links can hide a zip or image; open those on the host.
+    let kind = getCachedFileKind(url);
+    if (!kind && isProbeableLink(url)) kind = await probeFileKind(url);
+    if (isNonPlayableKind(kind)) { window.open(url, '_blank', 'noopener'); return; }
+    const song = toSong(s, eraName);
+    const inQueue = queue.find(q => q.url === url && q.name === song.name);
+    onPlaySong(inQueue ?? song, song.realEra as Era, queue.length ? queue : [song]);
+  }, [currentUrl, onTogglePlay, onPlaySong, queue, toSong]);
+
+  const playApi = useMemo<PlayApi>(() => ({ play, currentUrl, isPlaying }), [play, currentUrl, isPlaying]);
+
   const total = useMemo(() => countSongs(data.parts), [data]);
   const shown = useMemo(() => countSongs(parts), [parts]);
   const eraCount = useMemo(() => new Set(data.parts.flatMap(p => p.eras.map(e => e.name))).size, [data]);
   const filtering = !!(query || quality || available);
 
   return (
+    <PlayCtx.Provider value={playApi}>
     <motion.div
       key="remixes"
       initial={{ opacity: 0, filter: 'blur(10px)' }}
@@ -199,6 +273,7 @@ export function RemixesView({ searchQuery }: { searchQuery: string }) {
         {loading && <div className="text-white/40 text-sm py-12 text-center">Loading remixes…</div>}
       </div>
     </motion.div>
+    </PlayCtx.Provider>
   );
 }
 
@@ -243,7 +318,7 @@ function EraSection({ era, id, fields }: { era: RemixEra; id: string; fields: st
             </div>
           )}
           <div className="rounded-lg border border-white/10 bg-white/[0.02] divide-y divide-white/5 overflow-hidden">
-            {group.songs.map((song, si) => <RemixRow key={si} song={song} fields={fields} />)}
+            {group.songs.map((song, si) => <RemixRow key={si} song={song} eraName={era.name} fields={fields} />)}
           </div>
         </div>
       ))}
@@ -251,14 +326,31 @@ function EraSection({ era, id, fields }: { era: RemixEra; id: string; fields: st
   );
 }
 
-function RemixRow({ song, fields }: { song: RemixSong; fields: string[] }) {
+function RemixRow({ song, eraName, fields }: { song: RemixSong; eraName: string; fields: string[] }) {
   const [expanded, setExpanded] = useState(false);
+  const player = useContext(PlayCtx);
   const has = (f: string) => fields.includes(f);
+  const url = playableUrl(song);
+  const current = !!url && player?.currentUrl === url;
+  const playing = current && player!.isPlaying;
   return (
-    <div className="px-4 py-3 hover:bg-white/[0.03] transition-colors flex flex-col md:flex-row md:items-start gap-2 md:gap-4">
-      <div className="min-w-0 flex-1">
+    <div className={`px-4 py-3 transition-colors flex flex-col md:flex-row md:items-start gap-2 md:gap-4 ${current ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'}`}>
+      <div className="min-w-0 flex-1 flex items-start gap-3">
+        {url ? (
+          <button
+            onClick={() => player?.play(song, eraName)}
+            className={`mt-0.5 w-7 h-7 rounded-full shrink-0 flex items-center justify-center border transition-colors cursor-pointer ${current
+              ? 'bg-[var(--theme-color)] border-transparent text-black'
+              : 'border-white/15 text-white/70 hover:text-white hover:border-white/40'}`}
+            aria-label={playing ? `Pause ${song.name}` : `Play ${song.name}`}
+            title={playing ? 'Pause' : 'Play'}
+          >
+            {playing ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+          </button>
+        ) : <span className="w-7 shrink-0" />}
+        <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2 flex-wrap">
-          <span className="text-white font-semibold text-sm leading-snug">{song.name}</span>
+          <span className={`font-semibold text-sm leading-snug ${current ? 'text-[var(--theme-color)]' : 'text-white'}`}>{song.name}</span>
           {song.extra && <span className="text-white/40 text-xs">{song.extra}</span>}
         </div>
         {has('artist') && song.artist && <div className="text-[var(--theme-color)] text-xs mt-0.5">{song.artist}</div>}
@@ -271,6 +363,7 @@ function RemixRow({ song, fields }: { song: RemixSong; fields: string[] }) {
             {song.notes}
           </button>
         )}
+        </div>
       </div>
       <div className="flex flex-col md:items-end gap-1.5 shrink-0 md:max-w-[45%]">
         <div className="flex items-center gap-1.5 flex-wrap md:justify-end">

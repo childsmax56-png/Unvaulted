@@ -3642,7 +3642,15 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
               ) : activeCategory === 'socialmedia' ? (
                 <SocialMediaView key="socialmedia" searchQuery={searchQuery} />
               ) : activeCategory === 'remixes' ? (
-                <RemixesView key="remixes" searchQuery={searchQuery} />
+                <RemixesView
+                  key="remixes"
+                  searchQuery={searchQuery}
+                  eras={erasArray}
+                  onPlaySong={handlePlaySong}
+                  onTogglePlay={togglePlay}
+                  currentSong={currentSong}
+                  isPlaying={isPlaying}
+                />
               ) : activeCategory === 'related' ? (
                 <EraGrid key="related-grid" eras={filteredRelatedEras} onSelectEra={setSelectedAlbum} />
               ) : isTimelineMode ? (
