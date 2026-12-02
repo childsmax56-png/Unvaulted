@@ -16,6 +16,7 @@ import { yzygoldConfig } from './yzygold';
 // with a working CSV export. See scripts/build-yegold-csvs.py.
 export const yegoldConfig: ArtistConfig = {
   slug: 'yegold',
+  hasRemixesTab: true,
   hasGroupbuysTab: true,
   hasAlbumCopiesTab: true,
   SITE_NAME: 'YE',

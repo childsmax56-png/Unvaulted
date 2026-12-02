@@ -6,6 +6,7 @@ import type { ArtistConfig } from './types';
 // name is a key in ALBUM_RELEASE_DATES.
 export const coldplaygoldConfig: ArtistConfig = {
   slug: 'coldplaygold',
+  hasRemixesTab: true,
   SITE_NAME: 'COLDPLAYGOLD',
   SITE_DESCRIPTION: 'The Best Coldplay Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/coldplaygold/',

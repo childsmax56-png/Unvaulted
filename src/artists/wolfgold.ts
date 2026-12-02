@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const wolfgoldConfig: ArtistConfig = {
   slug: 'wolfgold',
+  hasRemixesTab: true,
   hasGroupbuysTab: true,
   hasAlbumCopiesTab: true,
   SITE_NAME: 'WOLFgold',

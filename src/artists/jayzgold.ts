@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const jayzgoldConfig: ArtistConfig = {
   slug: 'jayzgold',
+  hasRemixesTab: true,
   SITE_NAME: 'JAYZGOLD',
   SITE_DESCRIPTION: 'The Best Jay-Z Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/jayzgold/',

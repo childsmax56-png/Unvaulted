@@ -10,6 +10,7 @@ import { yzygoldConfig } from './yzygold';
 // from this sheet, so every era is a placeholder until filled in by hand.
 export const yelolgoldConfig: ArtistConfig = {
   slug: 'yelolgold',
+  hasRemixesTab: true,
   // Off the landing grid/search — reachable via yegold's alt-tracker picker
   // or directly at /yelolgold/.
   hidden: true,

@@ -19,6 +19,7 @@ const defaultTagTooltips = {
 
 export const vampgoldConfig: ArtistConfig = {
   slug: 'vampgold',
+  hasRemixesTab: true,
   hasGroupbuysTab: true,
   hasAlbumCopiesTab: true,
   SITE_NAME: 'VAMPgold',
