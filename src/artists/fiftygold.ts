@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const fiftygoldConfig: ArtistConfig = {
   slug: 'fiftygold',
+  hasRemixesTab: true,
   SITE_NAME: 'FIFTYGOLD',
   SITE_DESCRIPTION: 'The Best 50 Cent Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/fiftygold/',

@@ -233,6 +233,7 @@ import { ConcertsView } from './components/ConcertsView';
 import { SocialsView } from './components/SocialsView';
 import { ClothingView } from './components/ClothingView';
 import { SocialMediaView } from './components/SocialMediaView';
+import { RemixesView } from './components/RemixesView';
 import { ReleasedView, ReleasedEntry } from './components/ReleasedView';
 import { VideosView, VideoRawEntry } from './components/VideosView';
 import { SubAlbumsView, SubAlbumEntry } from './components/SubAlbumsView';
@@ -365,6 +366,7 @@ export default function App() {
     if (path.startsWith('/socials')) return 'socials';
     if (path.startsWith('/clothing')) return 'clothing';
     if (path.startsWith('/socialmedia')) return 'socialmedia';
+    if (path.startsWith('/remixes')) return 'remixes';
     return 'music';
   });
 
@@ -1338,6 +1340,8 @@ export default function App() {
           setActiveCategory('clothing');
         } else if (path.startsWith('/socialmedia')) {
           setActiveCategory('socialmedia');
+        } else if (path.startsWith('/remixes')) {
+          setActiveCategory('remixes');
         } else if (path.startsWith('/subalbums')) {
           setActiveCategory('subalbums');
         } else if (path.startsWith('/related/')) {
@@ -1842,6 +1846,10 @@ export default function App() {
       if (!currentPath.startsWith('/socialmedia')) {
         window.history.pushState({ category: 'socialmedia' }, '', absPath('/socialmedia'));
       }
+    } else if (activeCategory === 'remixes') {
+      if (!currentPath.startsWith('/remixes')) {
+        window.history.pushState({ category: 'remixes' }, '', absPath('/remixes'));
+      }
     } else if (activeCategory === 'subalbums') {
       if (!currentPath.startsWith('/subalbums')) {
         window.history.pushState({ category: 'subalbums' }, '', absPath('/subalbums'));
@@ -1957,6 +1965,8 @@ export default function App() {
         setActiveCategory('clothing');
       } else if (path.startsWith('/socialmedia')) {
         setActiveCategory('socialmedia');
+      } else if (path.startsWith('/remixes')) {
+        setActiveCategory('remixes');
       } else if (path.startsWith('/subalbums')) {
         setActiveCategory('subalbums');
       } else if (path.startsWith('/concerts')) {
@@ -3631,6 +3641,8 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
                 <ClothingView key="clothing" searchQuery={searchQuery} />
               ) : activeCategory === 'socialmedia' ? (
                 <SocialMediaView key="socialmedia" searchQuery={searchQuery} />
+              ) : activeCategory === 'remixes' ? (
+                <RemixesView key="remixes" searchQuery={searchQuery} />
               ) : activeCategory === 'related' ? (
                 <EraGrid key="related-grid" eras={filteredRelatedEras} onSelectEra={setSelectedAlbum} />
               ) : isTimelineMode ? (

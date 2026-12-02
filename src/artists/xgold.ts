@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const xgoldConfig: ArtistConfig = {
   slug: 'xgold',
+  hasRemixesTab: true,
   hasGroupbuysTab: true,
   SITE_NAME: 'XGOLD',
   SITE_DESCRIPTION: 'The Best XXXTENTACION Tracker In The World!',

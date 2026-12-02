@@ -6,6 +6,7 @@ import type { ArtistConfig } from './types';
 // name is a key in ALBUM_RELEASE_DATES.
 export const daftpunkgoldConfig: ArtistConfig = {
   slug: 'daftpunkgold',
+  hasRemixesTab: true,
   SITE_NAME: 'DAFTPUNKGOLD',
   SITE_DESCRIPTION: 'The Best Daft Punk Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/daftpunkgold/',
