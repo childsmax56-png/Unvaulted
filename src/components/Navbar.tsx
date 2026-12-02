@@ -12,7 +12,7 @@ import { activeConfig } from '../artists/activeConfig';
 import { GlobalSearchPanel, GlobalSearchResult } from './GlobalSearchPanel';
 import { hasSocials } from '../socialsData';
 
-export type Category = `member-${string}` | 'music' | 'art' | 'recent' | 'recent-production' | 'stems' | 'misc' | 'fakes' | 'albumcopies' | 'groupbuys' | 'related' | 'settings' | 'history' | 'tracklists' | 'released' | 'comps' | 'videos' | 'playlists' | 'subalbums' | 'concerts' | 'production' | 'contributor' | 'individual' | 'individualtracklists' | 'socials';
+export type Category = `member-${string}` | 'music' | 'art' | 'recent' | 'recent-production' | 'stems' | 'misc' | 'fakes' | 'albumcopies' | 'groupbuys' | 'related' | 'settings' | 'history' | 'tracklists' | 'released' | 'comps' | 'videos' | 'playlists' | 'subalbums' | 'concerts' | 'production' | 'contributor' | 'individual' | 'individualtracklists' | 'socials' | 'clothing' | 'socialmedia';
 
 const DATA_DRIVEN_TABS = new Set(['art', 'stems', 'misc', 'fakes', 'albumcopies', 'groupbuys', 'videos', 'tracklists', 'subalbums', 'individualtracklists']);
 
@@ -57,6 +57,8 @@ const NAV_CATEGORIES: { key: Category; label: string }[] = [
   { key: 'individual', label: 'Individual Projects' },
   { key: 'individualtracklists', label: 'Individual Tracklists' },
   { key: 'socials', label: 'Socials' },
+  { key: 'clothing', label: 'Clothing' },
+  { key: 'socialmedia', label: 'Social Media' },
 ];
 
 export function Navbar({ searchQuery, setSearchQuery, filters, setFilters, onHomeClick, activeCategory, onCategoryChange, onRandomSongClick, isRandomMode, isTimelineMode, onTimelineToggle, yeiOpen, onYEIClick, globalSearchResults, onSelectGlobalResult, fetchedTabs, tabsWithData }: NavbarProps) {
@@ -121,6 +123,8 @@ export function Navbar({ searchQuery, setSearchQuery, filters, setFilters, onHom
     if (key === 'individual' && !activeConfig.hasIndividualProjectsTab) return false;
     if (key === 'individualtracklists' && !activeConfig.hasIndividualTracklistsTab) return false;
     if (key === 'socials' && !hasSocials(activeConfig.slug)) return false;
+    if (key === 'clothing' && !activeConfig.hasClothingTab) return false;
+    if (key === 'socialmedia' && !activeConfig.hasSocialMediaTab) return false;
     if (DATA_DRIVEN_TABS.has(key) && fetchedTabs?.has(key) && !tabsWithData?.has(key)) return false;
     return true;
   }).flatMap(cat => cat.key === 'music' && (activeConfig.musicLabel || activeConfig.memberTabs?.length)

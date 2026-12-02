@@ -39,6 +39,8 @@ export const travisgoldConfig: ArtistConfig = {
   hasCompsTab: false,
   hasConcertsTab: false,
   hasSubAlbumsTab: false,
+  hasClothingTab: true,
+  hasSocialMediaTab: true,
 
   getArtistName() { return 'Travis Scott'; },
 

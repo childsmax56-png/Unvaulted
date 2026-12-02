@@ -231,6 +231,8 @@ import { GroupbuysView, GroupbuysData } from './components/GroupbuysView';
 import { CompsView } from './components/CompsView';
 import { ConcertsView } from './components/ConcertsView';
 import { SocialsView } from './components/SocialsView';
+import { ClothingView } from './components/ClothingView';
+import { SocialMediaView } from './components/SocialMediaView';
 import { ReleasedView, ReleasedEntry } from './components/ReleasedView';
 import { VideosView, VideoRawEntry } from './components/VideosView';
 import { SubAlbumsView, SubAlbumEntry } from './components/SubAlbumsView';
@@ -361,6 +363,8 @@ export default function App() {
     if (path.startsWith('/individual')) return 'individual';
     if (path.startsWith('/member/')) return `member-${path.split('/')[2]}` as Category;
     if (path.startsWith('/socials')) return 'socials';
+    if (path.startsWith('/clothing')) return 'clothing';
+    if (path.startsWith('/socialmedia')) return 'socialmedia';
     return 'music';
   });
 
@@ -1330,6 +1334,10 @@ export default function App() {
           setActiveCategory('tracklists');
         } else if (path.startsWith('/socials')) {
           setActiveCategory('socials');
+        } else if (path.startsWith('/clothing')) {
+          setActiveCategory('clothing');
+        } else if (path.startsWith('/socialmedia')) {
+          setActiveCategory('socialmedia');
         } else if (path.startsWith('/subalbums')) {
           setActiveCategory('subalbums');
         } else if (path.startsWith('/related/')) {
@@ -1826,6 +1834,14 @@ export default function App() {
       if (!currentPath.startsWith('/socials')) {
         window.history.pushState({ category: 'socials' }, '', absPath('/socials'));
       }
+    } else if (activeCategory === 'clothing') {
+      if (!currentPath.startsWith('/clothing')) {
+        window.history.pushState({ category: 'clothing' }, '', absPath('/clothing'));
+      }
+    } else if (activeCategory === 'socialmedia') {
+      if (!currentPath.startsWith('/socialmedia')) {
+        window.history.pushState({ category: 'socialmedia' }, '', absPath('/socialmedia'));
+      }
     } else if (activeCategory === 'subalbums') {
       if (!currentPath.startsWith('/subalbums')) {
         window.history.pushState({ category: 'subalbums' }, '', absPath('/subalbums'));
@@ -1937,6 +1953,10 @@ export default function App() {
         setActiveCategory('history');
       } else if (path.startsWith('/socials')) {
         setActiveCategory('socials');
+      } else if (path.startsWith('/clothing')) {
+        setActiveCategory('clothing');
+      } else if (path.startsWith('/socialmedia')) {
+        setActiveCategory('socialmedia');
       } else if (path.startsWith('/subalbums')) {
         setActiveCategory('subalbums');
       } else if (path.startsWith('/concerts')) {
@@ -3607,6 +3627,10 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
                 />
               ) : activeCategory === 'socials' ? (
                 <SocialsView key="socials" searchQuery={searchQuery} />
+              ) : activeCategory === 'clothing' ? (
+                <ClothingView key="clothing" searchQuery={searchQuery} />
+              ) : activeCategory === 'socialmedia' ? (
+                <SocialMediaView key="socialmedia" searchQuery={searchQuery} />
               ) : activeCategory === 'related' ? (
                 <EraGrid key="related-grid" eras={filteredRelatedEras} onSelectEra={setSelectedAlbum} />
               ) : isTimelineMode ? (
