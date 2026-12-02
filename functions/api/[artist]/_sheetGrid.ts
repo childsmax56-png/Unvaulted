@@ -22,6 +22,10 @@ export interface GridCell {
   links: string[];
   // True when the cell holds an in-cell image.
   hasImage: boolean;
+  // Public in-cell image URLs (lh*.googleusercontent.com/docsubipk, size
+  // suffix stripped — append =wNNN to resize). sheets-images-rt tokens rotate
+  // and 403 later, so they aren't kept here (see _htmlview.ts).
+  images: string[];
 }
 
 export interface GridRow {
@@ -62,6 +66,7 @@ const TOKEN_RE = /<br\s*\/?>|<span\b[^>]*>|<\/span>|<a\b[^>]*>|<img\b[^>]*>|<[^>
 function parseCell(inner: string, color: string | null): Omit<GridCell, 'fill' | 'color'> {
   const runs: [string, string | null][] = [];
   const links: string[] = [];
+  const images: string[] = [];
   const stack: (string | null)[] = [];
   let styled = false;
   let hasImage = false;
@@ -93,13 +98,19 @@ function parseCell(inner: string, color: string | null): Omit<GridCell, 'fill' |
       }
       continue;
     }
-    if (/^<img\b/i.test(tok)) { hasImage = true; continue; }
+    if (/^<img\b/i.test(tok)) {
+      hasImage = true;
+      const src = decodeEntities(tok.match(/src="([^"]*)"/)?.[1] ?? '');
+      const direct = src.match(/^https:\/\/lh\d\.googleusercontent\.com\/docsubipk\/[A-Za-z0-9_-]+/);
+      if (direct && !images.includes(direct[0])) images.push(direct[0]);
+      continue;
+    }
     // Checkboxes render as an SVG <use>; the CSV export gives TRUE/FALSE.
     const box = tok.match(/^<use\b[^>]*href="#(un)?checked-checkbox-id"/);
     if (box) { push(box[1] ? 'FALSE' : 'TRUE'); continue; }
   }
   const text = runs.map(r => r[0]).join('');
-  return { text, runs: styled ? runs : null, links, hasImage };
+  return { text, runs: styled ? runs : null, links, hasImage, images };
 }
 
 // Parse a tab's htmlview HTML into rows of cells.
