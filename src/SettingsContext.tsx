@@ -65,6 +65,9 @@ export interface AppSettings {
   shareLinkType: 'site' | 'pillowcase';
   disableEraThemes: boolean;
   landingArtistPhotos: boolean;
+  // Tile ids shown in the mini player's quick access sheet, in order. null
+  // means the default set (see QuickAccessSheet).
+  quickAccessTiles: string[] | null;
 }
 
 interface SettingsContextType {
@@ -111,6 +114,7 @@ export const defaultSettings: AppSettings = {
   shareLinkType: 'site',
   disableEraThemes: false,
   landingArtistPhotos: true,
+  quickAccessTiles: null,
 };
 
 const SettingsContext = createContext<SettingsContextType>({
