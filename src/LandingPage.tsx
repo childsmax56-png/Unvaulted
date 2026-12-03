@@ -939,6 +939,7 @@ const SHEET_URLS: Record<string, string> = {
   vincegold:      'https://docs.google.com/spreadsheets/d/1_NjFkevi7tbhqAGHSfgaEsKrzRgvPePUeCLv0GG2GgU/edit?gid=306146520#gid=306146520',
   xzibitgold:     'https://docs.google.com/spreadsheets/d/1EVBoDCk8uZ5ft1wRpTsqJlHxfdYDnFVbbD5bRMR6qpw/edit?gid=1520634709#gid=1520634709',
   thundercatgold: 'https://docs.google.com/spreadsheets/d/1KN1eE89gaCsf8Lh_mnjxjfrz7HNQd7V833uxMPibZkU/edit?gid=321437127#gid=321437127',
+  mattproxygold:  'https://docs.google.com/spreadsheets/d/1MVUvj_xStfCGpRJEBzhsmMfoTbeIFKtnJZMIJmk-Jek/htmlview',
   aaliyahgold:    'https://docs.google.com/spreadsheets/d/1QJR4Ku4Si5kLUL1P_vi9hCkkjDQvDWqafWiYc1v_Z8E/edit',
   antclemonsgold: 'https://docs.google.com/spreadsheets/d/11Ta0gixhRv9uUq-_O9nID_rjUf3oembw57f2sblMP3k/edit?gid=1295931150#gid=1295931150',
   badbunnygold:   'https://docs.google.com/spreadsheets/d/1O5RFNuOF4-K7xWCYMRQXy3Y_WkYOWu6o9zClsw8lPi4/edit?gid=1545615123#gid=1545615123',
