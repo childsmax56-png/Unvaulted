@@ -3634,11 +3634,13 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
                 <RemixesView
                   key="remixes"
                   searchQuery={searchQuery}
+                  filters={filters}
                   eras={erasArray}
                   onPlaySong={handlePlaySong}
-                  onTogglePlay={togglePlay}
                   currentSong={currentSong}
                   isPlaying={isPlaying}
+                  favoriteKeys={favoriteKeys}
+                  toggleFavorite={toggleFavorite}
                 />
               ) : activeCategory === 'related' ? (
                 <EraGrid key="related-grid" eras={filteredRelatedEras} onSelectEra={setSelectedAlbum} />
