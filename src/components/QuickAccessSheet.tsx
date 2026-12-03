@@ -47,6 +47,44 @@ export function baseSongTitle(name: string): string {
     .toLowerCase();
 }
 
+const CREDIT_PREFIX = /^\s*(feat(?:uring)?\b|ft\b|prod\b|add\b|perf\b|ref\b|with\b|w\/)/i;
+
+// Top-level "(…)" groups in a string, keeping nested parens inside a group:
+// "(prod. X)\n(Home (Windy), Hometown)" → ["prod. X", "Home (Windy), Hometown"].
+function parenGroups(text: string): string[] {
+  const groups: string[] = [];
+  let depth = 0, start = -1;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '(') { if (depth++ === 0) start = i + 1; }
+    else if (text[i] === ')' && depth > 0) { if (--depth === 0) groups.push(text.slice(start, i)); }
+  }
+  return groups;
+}
+
+// Every normalized title a song goes by: its own name plus the alternate names
+// the tracker lists in parentheses under it (credit groups are skipped).
+// Maps each normalized title to how it's written, for display.
+export function songTitles(song: Pick<Song, 'name' | 'extra' | 'extra2'>): Map<string, string> {
+  const titles = new Map<string, string>();
+  const add = (t: string) => { const b = baseSongTitle(t); if (b && !titles.has(b)) titles.set(b, t.trim()); };
+  add(song.name);
+  for (const field of [song.extra, song.extra2]) {
+    if (!field) continue;
+    for (const g of parenGroups(field)) {
+      if (CREDIT_PREFIX.test(g)) continue;
+      // Split on commas outside nested parens.
+      let depth = 0, cur = '';
+      for (const ch of g) {
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        if (ch === ',' && depth === 0) { add(cur); cur = ''; } else cur += ch;
+      }
+      add(cur);
+    }
+  }
+  return titles;
+}
+
 const CREDIT_RE = /[\[(]\s*(feat(?:uring)?\b\.?|ft\b\.?|prod\.?(?:\s+by)?|add\.?|perf\.?|ref\.?|with\b\.?|w\/)\s*([^\])\n]*)[\])]/gi;
 const CREDIT_LABELS: Record<string, string> = {
   feat: 'Featuring', ft: 'Featuring', featuring: 'Featuring',
@@ -166,21 +204,31 @@ export function QuickAccessSheet({
 
   const versions = useMemo(() => {
     if (!open || !eras) return [];
-    const base = baseSongTitle(currentSong.name);
-    if (!base) return [];
-    const out: { song: Song; era: Era }[] = [];
+    const mine = songTitles(currentSong);
+    if (mine.size === 0) return [];
+    const out: { song: Song; era: Era; via?: string }[] = [];
     const seen = new Set<string>();
     for (const e of eras) {
       for (const songs of Object.values(e.data || {})) {
         if (!Array.isArray(songs)) continue;
         for (const s of songs) {
-          if (!s?.name || baseSongTitle(s.name) !== base) continue;
+          if (!s?.name) continue;
+          const theirs = songTitles(s);
+          const shared = [...theirs.keys()].find(t => mine.has(t));
+          if (!shared) continue;
           const url = s.url || s.urls?.[0] || '';
           if (s.name === currentSong.name && url === rawUrl) continue;
           const key = `${e.name}|${s.name}|${url}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          out.push({ song: s, era: e });
+          // Say how they're linked when it isn't simply the same main title:
+          // through the other song's alternate name, or this song's.
+          const via = shared !== baseSongTitle(s.name)
+            ? `Also known as “${theirs.get(shared)}”`
+            : shared !== baseSongTitle(currentSong.name)
+              ? 'Listed as an alternate name of this song'
+              : undefined;
+          out.push({ song: s, era: e, via });
         }
       }
     }
@@ -262,12 +310,13 @@ export function QuickAccessSheet({
       case 'versions':
         return versions.length === 0 ? (
           <p className="text-sm text-white/40 px-3 py-6 text-center">No other versions of this song on this tracker.</p>
-        ) : versions.map(({ song, era: e }, i) => (
+        ) : versions.map(({ song, era: e, via }, i) => (
           <button key={i} className={rowBtn} onClick={() => { onPlaySong?.(song, e); close(); }}>
             <Play className="w-4 h-4 shrink-0 text-white/40" />
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium">{formatTextWithTags(song.name.includes(' - ') ? song.name.substring(song.name.indexOf(' - ') + 3) : song.name)}</div>
               <div className="truncate text-xs text-white/40">{e.name}{song.quality ? ` • ${song.quality}` : ''}{song.track_length ? ` • ${song.track_length}` : ''}</div>
+              {via && <div className="truncate text-[11px] text-[var(--theme-color)]/70">{via}</div>}
             </div>
           </button>
         ));
