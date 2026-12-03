@@ -27,7 +27,7 @@ export const PRODUCER_SLUGS = [
   'westsidegold', 'wutanggold', 'clipsegold', 'deathgripsgold', 'delasoulgold',
   'premiergold', 'dmxgold', 'dualipagold', 'earlgold', 'olivertreegold',
   'fiviogold', 'jpegmafiagold', 'migosgold', 'nbayoungboygold', 'vincegold',
-  'xzibitgold', 'thundercatgold',
+  'xzibitgold', 'thundercatgold', 'mattproxygold',
 ];
 
 export const SHARD_SIZE = 10;

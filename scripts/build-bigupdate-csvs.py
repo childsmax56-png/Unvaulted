@@ -137,12 +137,20 @@ ARTISTS_2026_10D = {
                    "1KN1eE89gaCsf8Lh_mnjxjfrz7HNQd7V833uxMPibZkU", "@madvilliany"),
 }
 
+# 2026-12 batch — the sheet blocks CSV export, so each tab was saved from its
+# public /htmlview table (link hrefs swapped into label-only link cells).
+ARTISTS_2026_12 = {
+    "matt proxy": ("mattproxygold", "matt proxy", "#6366f1", "M", "matt proxy",
+                   "1MVUvj_xStfCGpRJEBzhsmMfoTbeIFKtnJZMIJmk-Jek", ""),
+}
+
 BATCHES = {
     "bigupdate": (SRC_ROOT, ARTISTS),
     "2026-10": (os.path.expanduser("~/Downloads/new trackers 2026-10"), ARTISTS_2026_10),
     "2026-10b": (os.path.expanduser("~/Downloads/new trackers 2026-10b"), ARTISTS_2026_10B),
     "2026-10c": (os.path.expanduser("~/Downloads/new trackers 2026-10c"), ARTISTS_2026_10C),
     "2026-10d": (os.path.expanduser("~/Downloads/new trackers 2026-10d"), ARTISTS_2026_10D),
+    "2026-12": (os.path.expanduser("~/Downloads/new trackers 2026-12"), ARTISTS_2026_12),
 }
 
 RELEASED_VALID = {"Feature", "Production", "Single", "Album Track",

@@ -16,6 +16,7 @@ import { activeConfig } from '../artists/activeConfig';
 import { eraArtwork } from '../eraArtwork';
 import { CommentsModal } from './CommentsModal';
 import { MessageCircle } from 'lucide-react';
+import { QuickAccessSheet } from './QuickAccessSheet';
 
 function formatTime(seconds: number) {
   if (isNaN(seconds)) return '0:00';
@@ -26,7 +27,7 @@ function formatTime(seconds: number) {
 
 export function PlayerBar({
   currentSong, isPlaying, togglePlay, onFullScreen, onClose, era, currentTime = 0, duration = 0, onSeek, volume = 1, onVolumeChange,
-  onNext, onPrev, isShuffle, toggleShuffle, loopMode, toggleLoop, isFavorite, toggleFavorite, onShowQueue, showQueue, setShowQueue, allowDownload = true, allowFullScreen = true, artworkOverride, artistOverride
+  onNext, onPrev, isShuffle, toggleShuffle, loopMode, toggleLoop, isFavorite, toggleFavorite, onShowQueue, showQueue, setShowQueue, allowDownload = true, allowFullScreen = true, artworkOverride, artistOverride, eras, onPlaySong, onOpenSettings, onOpenEra, onOpenPerson
 }: {
   currentSong: Song | null, isPlaying: boolean, togglePlay: () => void, onFullScreen: () => void, onClose: () => void, era: Era | null, currentTime?: number, duration?: number, onSeek?: (time: number) => void, volume?: number, onVolumeChange?: (vol: number) => void,
   onNext?: () => void, onPrev?: () => void, isShuffle?: boolean, toggleShuffle?: () => void, loopMode?: number, toggleLoop?: () => void,
@@ -39,7 +40,14 @@ export function PlayerBar({
   // win over config-derived lookups so a persisted song keeps its correct cover
   // and artist even while viewing a different artist's tracker.
   artworkOverride?: string,
-  artistOverride?: string
+  artistOverride?: string,
+  // Feed the pull-up quick access sheet: the tracker's eras (for "other
+  // versions"), a way to play one of them, and a jump to Settings.
+  eras?: Era[],
+  onPlaySong?: (song: Song, era: Era) => void,
+  onOpenSettings?: () => void,
+  onOpenEra?: (eraName: string) => void,
+  onOpenPerson?: (name: string) => void
 }) {
   const { settings } = useSettings();
   const { playlists, addToPlaylist, createPlaylist } = usePlaylists();
@@ -202,6 +210,30 @@ export function PlayerBar({
     setShowMenu(false);
   };
 
+  const handleDownload = () => {
+    const dlEraName = (currentSong as any).realEra?.name || era?.name || '';
+    const dlArtUrl = currentSong.image || CUSTOM_IMAGES[dlEraName] || (currentSong as any).realEra?.image || era?.image;
+    const dlYear = ALBUM_RELEASE_DATES[dlEraName]?.split('/').pop();
+    handleDownloadFile(rawUrl, buildDownloadName(songCredits(currentSong.name, currentSong.extra), settings.tagFeaturedArtists, settings.tagsAsEmojis), settings.tagsAsEmojis, settings.embedMetadata ? {
+      title: buildTitleTag(songCredits(currentSong.name, currentSong.extra), settings.tagFeaturedArtists),
+      artist: buildArtistTag(songCredits(currentSong.name, currentSong.extra), dlEraName, settings.tagFeaturedArtists),
+      album: dlEraName,
+      year: dlYear,
+      artworkUrl: dlArtUrl,
+    } : undefined, settings.downloadAsOgFilename ? currentSong.description : undefined, settings.convertToMp3);
+  };
+
+  const lyricsDisabledReason = currentSong.name.includes('???') ? 'Song has no name'
+    : (currentSong.name.toLowerCase().includes('remix') || currentSong.extra?.toLowerCase().includes('remix') || era?.name.toLowerCase().includes('remix')) ? 'Lyrics unavailable for remixes'
+    : undefined;
+
+  // Same rules as the cover's hover star: no favoriting fakes, stems or misc.
+  const canFavorite = !!toggleFavorite &&
+    currentSong.name !== "Alright but the beat is Father Stretch My Hands Pt. 1" &&
+    !currentSong.name.endsWith('[Fake Leak]') && !(era?.name || '').includes('Fake') &&
+    !currentSong.name.endsWith('[Stems]') && !(era?.name || '').includes('Stems') &&
+    !currentSong.name.endsWith('[Misc]') && !(era?.name || '').includes('Misc');
+
   return (
     <>
       <motion.div
@@ -216,6 +248,35 @@ export function PlayerBar({
           backgroundPosition: 'center',
         } : undefined}
       >
+        <QuickAccessSheet
+          currentSong={currentSong}
+          era={era}
+          artistName={artistName}
+          artwork={artworkOverride || currentSong.image || CUSTOM_IMAGES[playlistEraName] || (currentSong as any).realEra?.image || era?.image}
+          isPlaying={isPlaying}
+          togglePlay={togglePlay}
+          currentTime={currentTime}
+          duration={duration}
+          onSeek={onSeek}
+          eras={eras}
+          onPlaySong={onPlaySong}
+          canComment={!!(currentSong.commentKey && currentSong.commentTracker)}
+          onOpenComments={() => setShowComments(true)}
+          playlists={playlists.map(p => ({ id: p.id, name: p.name, hasSong: p.songs.some(s => s.songName === currentSong.name && s.url === rawUrl) }))}
+          onAddToPlaylist={id => addToPlaylist(id, buildPlaylistEntry())}
+          onCreatePlaylist={name => { const id = createPlaylist(name); addToPlaylist(id, buildPlaylistEntry()); }}
+          onOpenSettings={onOpenSettings}
+          lyricsDisabledReason={lyricsDisabledReason}
+          onOpenLyrics={() => { setShowLyrics(true); setShowQueue?.(false); }}
+          onOpenQueue={setShowQueue || onShowQueue ? () => { setShowLyrics(false); if (setShowQueue) setShowQueue(true); else onShowQueue?.(); } : undefined}
+          onShare={era ? handleShare : undefined}
+          onDownload={downloadUrl && allowDownload ? handleDownload : undefined}
+          isFavorite={isFavorite}
+          onToggleFavorite={canFavorite ? toggleFavorite : undefined}
+          onOpenEra={onOpenEra && playlistEraName ? () => onOpenEra(playlistEraName) : undefined}
+          onOpenPerson={onOpenPerson}
+        />
+
         <div className="flex items-center gap-4 min-w-0 md:flex-1 col-start-1 col-end-2 row-start-1 pr-4 md:pr-0">
           {settings.showMiniPlayerArt && (() => {
             const actualEraName = (currentSong as any).realEra?.name || era?.name || '';
@@ -477,16 +538,7 @@ export function PlayerBar({
                 </button>
                 {downloadUrl && allowDownload && (
                   <button onClick={() => {
-                        const dlEraName = (currentSong as any).realEra?.name || era?.name || '';
-                        const dlArtUrl = currentSong.image || CUSTOM_IMAGES[dlEraName] || (currentSong as any).realEra?.image || era?.image;
-                        const dlYear = ALBUM_RELEASE_DATES[dlEraName]?.split('/').pop();
-                        handleDownloadFile(rawUrl, buildDownloadName(songCredits(currentSong.name, currentSong.extra), settings.tagFeaturedArtists, settings.tagsAsEmojis), settings.tagsAsEmojis, settings.embedMetadata ? {
-                          title: buildTitleTag(songCredits(currentSong.name, currentSong.extra), settings.tagFeaturedArtists),
-                          artist: buildArtistTag(songCredits(currentSong.name, currentSong.extra), dlEraName, settings.tagFeaturedArtists),
-                          album: dlEraName,
-                          year: dlYear,
-                          artworkUrl: dlArtUrl,
-                        } : undefined, settings.downloadAsOgFilename ? currentSong.description : undefined, settings.convertToMp3);
+                        handleDownload();
                         setShowMenu(false);
                     }}
                     className="w-full flex items-center gap-3 px-4 py-2 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors cursor-pointer text-left">

@@ -179,6 +179,15 @@ const IMPORTED_SOURCES: Record<string, ImportedSource> = {
       recent: t('321437127', 'recent-from-unreleased'),
     },
   },
+  mattproxygold: {
+    // the sheet's CSV export 401s — read the tabs through the Sheets API
+    sheetId: '1MVUvj_xStfCGpRJEBzhsmMfoTbeIFKtnJZMIJmk-Jek',
+    tabs: {
+      unreleased: t('1365156305', 'unreleased', '💿 Unreleased'),
+      released: t('335044634', 'released', '📻 Released'),
+      recent: t('1666034300', 'unreleased', '🆕 Recent'),
+    },
+  },
   vincegold: {
     sheetId: '1_NjFkevi7tbhqAGHSfgaEsKrzRgvPePUeCLv0GG2GgU',
     tabs: {

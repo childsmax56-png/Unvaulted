@@ -3731,6 +3731,17 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
               allowFullScreen={!isSoundCloudActive}
               artworkOverride={activePlayer === 'audio' ? (currentArtwork || undefined) : undefined}
               artistOverride={activePlayer === 'audio' ? (currentArtistLabel || undefined) : undefined}
+              eras={erasArray}
+              onPlaySong={(song, era) => handlePlaySong(song, era)}
+              onOpenSettings={() => handleCategoryChange('settings')}
+              onOpenEra={(eraName) => {
+                const match = erasArray.find(e => e.name === eraName);
+                if (!match) return;
+                handleCategoryChange('music');
+                setSelectedAlbum({ ...match, image: CUSTOM_IMAGES[match.name] || match.image });
+                window.scrollTo({ top: 0 });
+              }}
+              onOpenPerson={(name) => { navigateToContributor(name); window.scrollTo({ top: 0 }); }}
             />
           )}
         </AnimatePresence>,
