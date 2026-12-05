@@ -62,11 +62,18 @@ function parseFakesToEras(fakesData: FakesEntry[], allEras: Era[]) {
   return eraOrder
     .filter(name => fakesByEra[name] && fakesByEra[name].length > 0)
     .map(name => ({
-      eraName: `${name} [Fake Leaks]`,
+      eraName: `${name} [Fakes & Edits]`,
       originalFakesEraName: mappingBack[name] || name,
       image: eraImages[name],
       fakes: fakesByEra[name]
     }));
+}
+
+// Comment threads were keyed on the old display names ("<era> [Fake Leaks]" and
+// "<song> [Fake Leak]"); keep using those so existing threads stay attached.
+function fakeCommentKey(eraName: string, songName: string): string {
+  const era = eraName ? `${baseEraName(eraName)} [Fake Leaks]` : '';
+  return makeEntryKey('Fakes', era, `${songName} [Fake Leak]`);
 }
 
 export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, currentSong, isPlaying, toggleFavorite, favoriteKeys = [] }: FakesViewProps) {
@@ -81,8 +88,8 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
         era.eraName !== 'K.T.S.E. [Fake]' &&
         era.eraName !== 'NEVER STOP [Fake]' &&
         era.eraName !== 'DAYTONA [Fake]' &&
-        era.eraName !== 'NASIR [Fake Leaks]' &&
-        era.eraName !== 'Man Across The Sea [Fake Leaks]'
+        era.eraName !== 'NASIR [Fakes & Edits]' &&
+        era.eraName !== 'Man Across The Sea [Fakes & Edits]'
       );
     } catch (err) {
       console.error('Error parsing fakes data:', err);
@@ -95,12 +102,14 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
     if (path.startsWith('/fakes/')) {
       const slug = path.split('/fakes/')[1];
       if (slug) {
-        if (slug === createSlug('NASIR [Fake Leaks]') || slug === 'man-across-the-sea-fake-leaks') {
+        if (/^(nasir|man-across-the-sea)-(fake-leaks|fakes-edits)$/.test(slug)) {
            window.history.pushState(null, '', '/fakes');
            window.dispatchEvent(new Event('popstate'));
            return;
         }
-        const match = parsedEras.find(e => createSlug(e.eraName) === slug);
+        // Old links used the "[Fake Leaks]" suffix (slug "...-fake-leaks").
+        const legacy = slug.replace(/-fake-leaks$/, '-fakes-edits');
+        const match = parsedEras.find(e => createSlug(e.eraName) === slug || createSlug(e.eraName) === legacy);
         if (match) setSelectedEra(match.eraName);
       }
     }
@@ -218,7 +227,8 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
          subera: f.subera,
          subera_note: f.subera_note,
        };
-       return stampSongComment(song, { tracker: activeConfig.slug, type: 'Fakes', era: selectedEraData?.eraName || '' });
+       const stamped = stampSongComment(song, { tracker: activeConfig.slug, type: 'Fakes', era: selectedEraData?.eraName || '' });
+       return { ...stamped, commentKey: fakeCommentKey(selectedEraData?.eraName || '', song.name) };
      });
   }, [filteredFakes, selectedEraData]);
 
@@ -429,7 +439,7 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
                           )}
                           <CommentButton
                             tracker={activeConfig.slug}
-                            entryKey={makeEntryKey('Fakes', selectedEraData?.eraName || '', song.name)}
+                            entryKey={fakeCommentKey(selectedEraData?.eraName || '', song.name)}
                             entryLabel={song.name}
                             entryType="Fakes"
                             isCurrentlyPlaying={!!isCurrentlyPlaying}

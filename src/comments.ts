@@ -48,7 +48,7 @@ export function makeEntryKey(entryType: string, eraName: string | undefined, nam
 // genuinely distinguish eras are kept.
 export function baseEraName(eraName: string): string {
   return (eraName || '')
-    .replace(/\s*\[(stems album|misc album|fake leaks?|stems|misc|fake)\]\s*$/i, '')
+    .replace(/\s*\[(stems album|misc album|fakes & edits|fake leaks?|stems|misc|fake)\]\s*$/i, '')
     .trim();
 }
 
