@@ -230,7 +230,7 @@ export function PlayerBar({
   // Same rules as the cover's hover star: no favoriting fakes, stems or misc.
   const canFavorite = !!toggleFavorite &&
     currentSong.name !== "Alright but the beat is Father Stretch My Hands Pt. 1" &&
-    !currentSong.name.endsWith('[Fake Leak]') && !(era?.name || '').includes('Fake') &&
+    !(currentSong.fakesType !== undefined || currentSong.name.endsWith('[Fake Leak]')) && !(era?.name || '').includes('Fake') &&
     !currentSong.name.endsWith('[Stems]') && !(era?.name || '').includes('Stems') &&
     !currentSong.name.endsWith('[Misc]') && !(era?.name || '').includes('Misc');
 
@@ -297,7 +297,7 @@ export function PlayerBar({
                 ) : null}
                 {toggleFavorite && 
                currentSong.name !== "Alright but the beat is Father Stretch My Hands Pt. 1" && 
-               !currentSong.name.endsWith('[Fake Leak]') && 
+               !(currentSong.fakesType !== undefined || currentSong.name.endsWith('[Fake Leak]')) && 
                !(era?.name || '').includes('Fake') && 
                !currentSong.name.endsWith('[Stems]') && 
                !(era?.name || '').includes('Stems') && 
@@ -500,7 +500,7 @@ export function PlayerBar({
                         )}
                         {toggleFavorite &&
                           currentSong.name !== "Alright but the beat is Father Stretch My Hands Pt. 1" &&
-                          !currentSong.name.endsWith('[Fake Leak]') &&
+                          !(currentSong.fakesType !== undefined || currentSong.name.endsWith('[Fake Leak]')) &&
                           !(era?.name || '').includes('Fake') &&
                           !currentSong.name.endsWith('[Stems]') &&
                           !(era?.name || '').includes('Stems') &&

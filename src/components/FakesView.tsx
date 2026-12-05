@@ -145,7 +145,7 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
       const matchingFakes = era.fakes.filter(f => {
         const rawUrl = f["Link(s)"]?.trim() || "";
         const pseudoSong: Song = {
-          name: `${f.Name} [Fake Leak]`,
+          name: f.Name,
           extra: f.Era,
           url: rawUrl,
           quality: f.Type,
@@ -177,7 +177,7 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
     return selectedEraData.fakes.filter(f => {
       const rawUrl = f["Link(s)"]?.trim() || "";
       const pseudoSong: Song = {
-        name: `${f.Name} [Fake Leak]`,
+        name: f.Name,
         extra: f.FeatureExtra,
         extra2: f.Era,
         url: rawUrl,
@@ -205,7 +205,7 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
        if (f.Notes) desc += f.Notes;
 
        const song: Song = {
-         name: `${f.Name} [Fake Leak]`,
+         name: f.Name,
          extra: f.FeatureExtra,
          extra2: f.Era,
          url: rawUrl,

@@ -245,7 +245,7 @@ export const CHANGE_TABS: { id: string; label: string }[] = [
   { id: 'stems', label: 'Stems' },
   { id: 'art', label: 'Art' },
   { id: 'videos', label: 'Videos' },
-  { id: 'fakes', label: 'Fakes' },
+  { id: 'fakes', label: 'Fakes / Edits' },
   { id: 'misc', label: 'Misc' },
   { id: 'tracklists', label: 'Tracklists' },
   { id: 'albumcopies', label: 'Album Copies' },

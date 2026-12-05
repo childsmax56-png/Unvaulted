@@ -41,7 +41,7 @@ const NAV_CATEGORIES: { key: Category; label: string }[] = [
   { key: 'art', label: 'Art' },
   { key: 'stems', label: 'Stems' },
   { key: 'misc', label: 'Misc' },
-  { key: 'fakes', label: 'Fakes' },
+  { key: 'fakes', label: 'Fakes / Edits' },
   { key: 'albumcopies', label: 'Album Copies' },
   { key: 'groupbuys', label: 'Groupbuys' },
   { key: 'released', label: 'Released' },

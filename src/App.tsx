@@ -2396,7 +2396,7 @@ export default function App() {
           catForDiscord = 'Misc';
         } else if (currentSong.name.endsWith('[Stems]') || actualEraName.includes('Stems')) {
           catForDiscord = 'Stems';
-        } else if (currentSong.name.endsWith('[Fake Leak]') || actualEraName.includes('Fake')) {
+        } else if ((currentSong.fakesType !== undefined || currentSong.name.endsWith('[Fake Leak]')) || actualEraName.includes('Fake')) {
           catForDiscord = 'Fakes';
         } else if (activeCategory === 'recent') {
           catForDiscord = 'Recent';
@@ -2479,7 +2479,7 @@ export default function App() {
         handlersRef.current.playPrev();
       } else if (e.code === 'KeyG' && currentSong && !isPlayerClosed) {
         e.preventDefault();
-        const isFake = currentSong.name.endsWith('[Fake Leak]') || (currentEra?.name || '').includes('Fake');
+        const isFake = (currentSong.fakesType !== undefined || currentSong.name.endsWith('[Fake Leak]')) || (currentEra?.name || '').includes('Fake');
         const isStems = currentSong.name.endsWith('[Stems]') || (currentEra?.name || '').includes('Stems');
         const isMisc = currentSong.name.endsWith('[Misc]') || (currentEra?.name || '').includes('Misc');
         if (currentSong.name !== "Kanye West/Kendrick Lamar/QoQinox - Alright but the beat is Father Stretch My Hands Pt. 1" && !isFake && !isStems && !isMisc) {

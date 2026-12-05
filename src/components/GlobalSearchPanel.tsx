@@ -18,7 +18,7 @@ const TAB_LABELS: Record<GlobalSearchTab, string> = {
   recent: 'Recent',
   stems: 'Stems',
   misc: 'Misc',
-  fakes: 'Fakes',
+  fakes: 'Fakes / Edits',
   released: 'Released',
 };
 
