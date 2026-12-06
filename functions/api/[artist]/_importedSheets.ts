@@ -188,6 +188,16 @@ const IMPORTED_SOURCES: Record<string, ImportedSource> = {
       recent: t('1666034300', 'unreleased', '🆕 Recent'),
     },
   },
+  ninegold: {
+    // the sheet's CSV export 401s — read the tabs through the Sheets API
+    sheetId: '16JZhKfPIpxjmGvvmgE8fV8H5LWLMFFvV5yvy6UZJccI',
+    tabs: {
+      unreleased: t('1982814837', 'unreleased', '💿 Unreleased'),
+      released: t('1862488808', 'released', '📻 Released'),
+      recent: t('494538600', 'unreleased', '🆕 Recent'),
+      'music-videos': t('547554187', 'passthrough', 'Music Videos (WIP)'),
+    },
+  },
   vincegold: {
     sheetId: '1_NjFkevi7tbhqAGHSfgaEsKrzRgvPePUeCLv0GG2GgU',
     tabs: {
@@ -487,6 +497,7 @@ function buildUnreleased(rows: Row[], artist: string): Row[] {
       const era = r.length ? collapse(r[0]) : '';
       const name = cell(r, ci.name);
       if (!era || !name) continue;
+      if (!/[\p{L}\p{N}_?]/u.test(era)) continue; // pinned notice row ('⚠️' | 'PLEASE READ …'), not a song
       const links = lcols.length > 1
         ? lcols.map(i => cell(r, i)).filter(Boolean).join('\n')
         : cell(r, ci.link);

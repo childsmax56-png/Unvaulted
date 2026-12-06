@@ -135,7 +135,11 @@ def main():
         if args and folder not in args:
             continue
         slug, sheet_id = meta[0], (meta[5] if len(meta) > 5 else "")
-        unrel_csv = os.path.join(src_root, folder, "x - Unreleased.csv")
+        # "x - Unreleased.csv", or "<Artist> - Unreleased.csv" (htmlview-saved batches)
+        unrel_fn = next((fn for fn in sorted(os.listdir(os.path.join(src_root, folder)))
+                         if fn.endswith(" - Unreleased.csv")), "x - Unreleased.csv") \
+            if os.path.isdir(os.path.join(src_root, folder)) else "x - Unreleased.csv"
+        unrel_csv = os.path.join(src_root, folder, unrel_fn)
         if not sheet_id or not os.path.exists(unrel_csv):
             continue
         print(f"\n{folder} -> {slug}")
@@ -160,7 +164,7 @@ def main():
         else:
             tab = gid  # web-view fallback addresses the tab by gid
         pairs = MEMBER_TABS.get(slug) if z is not None and MEMBER_TABS.get(slug) else \
-            ([(tab, "x - Unreleased.csv")] if tab else [])
+            ([(tab, unrel_fn)] if tab else [])
         if not pairs:
             print("    !! no Unreleased tab in workbook")
             continue

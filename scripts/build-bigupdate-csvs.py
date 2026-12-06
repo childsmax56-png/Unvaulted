@@ -144,6 +144,12 @@ ARTISTS_2026_12 = {
                    "1MVUvj_xStfCGpRJEBzhsmMfoTbeIFKtnJZMIJmk-Jek", ""),
 }
 
+# 2026-12b batch — same htmlview route as 2026-12 (export 401s).
+ARTISTS_2026_12B = {
+    "nine vicious": ("ninegold", "Nine Vicious", "#dc2626", "N", "Nine Vicious",
+                     "16JZhKfPIpxjmGvvmgE8fV8H5LWLMFFvV5yvy6UZJccI", ""),
+}
+
 BATCHES = {
     "bigupdate": (SRC_ROOT, ARTISTS),
     "2026-10": (os.path.expanduser("~/Downloads/new trackers 2026-10"), ARTISTS_2026_10),
@@ -151,6 +157,7 @@ BATCHES = {
     "2026-10c": (os.path.expanduser("~/Downloads/new trackers 2026-10c"), ARTISTS_2026_10C),
     "2026-10d": (os.path.expanduser("~/Downloads/new trackers 2026-10d"), ARTISTS_2026_10D),
     "2026-12": (os.path.expanduser("~/Downloads/new trackers 2026-12"), ARTISTS_2026_12),
+    "2026-12b": (os.path.expanduser("~/Downloads/new trackers 2026-12"), ARTISTS_2026_12B),
 }
 
 RELEASED_VALID = {"Feature", "Production", "Single", "Album Track",
@@ -544,6 +551,8 @@ def build_unreleased(rows, fixes=None):
             name = cell(r, ci["name"])
             if not era or not name:
                 continue
+            if not re.search(r"[\w?]", era):
+                continue  # pinned notice row ('⚠️' | 'PLEASE READ …'), not a song
             links = "\n".join(x for x in (cell(r, i) for i in lcols) if x) if len(lcols) > 1 \
                 else cell(r, ci["link"])
             song = [era, name, cell(r, ci["notes"]), cell(r, ci["tlen"]),

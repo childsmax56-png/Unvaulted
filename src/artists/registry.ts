@@ -83,6 +83,7 @@ import { vincegoldConfig } from './vincegold';
 import { xzibitgoldConfig } from './xzibitgold';
 import { thundercatgoldConfig } from './thundercatgold';
 import { mattproxygoldConfig } from './mattproxygold';
+import { ninegoldConfig } from './ninegold';
 
 export const ARTIST_REGISTRY: Record<string, ArtistConfig> = {
   // Featured + pinned lineup drives the landing page order (see LandingPage.tsx)
@@ -169,6 +170,7 @@ export const ARTIST_REGISTRY: Record<string, ArtistConfig> = {
   xzibitgold:     xzibitgoldConfig,     // Xzibit
   thundercatgold: thundercatgoldConfig, // Thundercat
   mattproxygold:  mattproxygoldConfig,  // matt proxy
+  ninegold:       ninegoldConfig,       // Nine Vicious
   // Easter egg — hidden from the landing grid, reached by searching "d4vd".
   d4vdgold: d4vdgoldConfig,
 };
