@@ -365,7 +365,9 @@ back.rotation.y = Math.PI; back.position.set(0, 0, -D / 2 + 0.1); caseGroup.add(
 const spineMat = new THREE.MeshBasicMaterial();
 const spineGeo = new THREE.PlaneGeometry(D - 0.16, BACK_H);
 const spineL = new THREE.Mesh(spineGeo, spineMat); spineL.rotation.y = -Math.PI / 2; spineL.position.x = -W / 2 + 0.05;
-const spineR = new THREE.Mesh(spineGeo, spineMat); spineR.rotation.y = Math.PI / 2; spineR.position.x = W / 2 - 0.05;
+// The right edge is the case's opening side: plain grey plastic, no spine print.
+const openEdgeMat = new THREE.MeshBasicMaterial({ color: 0xa3a9b1 });
+const spineR = new THREE.Mesh(spineGeo, openEdgeMat); spineR.rotation.y = Math.PI / 2; spineR.position.x = W / 2 - 0.05;
 caseGroup.add(spineL, spineR);
 
 // Hinge strip: translucent ridged plastic over the left edge of the front.
