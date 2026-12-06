@@ -18,6 +18,8 @@ import { useCallback, useSyncExternalStore } from 'react';
 import type { Song, Era } from '../types';
 import { parseArtistFromSong } from '../lastfm';
 import { pixeldrainProxyBase, isChallengeGatedAudioHost, fixMzstaticUrl, needsPageResolve, resolveImbbUrl } from '../utils';
+import { activeConfig } from '../artists/activeConfig';
+import { sheetCoverFor } from './sheetCovers';
 
 export type ActivePlayer = 'audio' | 'spotify' | 'youtube' | 'soundcloud';
 
@@ -627,11 +629,19 @@ function metaArtwork(song: Song, era: Era | null): string {
 //    to a direct image; handing iOS the raw page URL gives it HTML, not art;
 //  - cover hosts often refuse hotlinked requests, so the artwork is fetched
 //    through our same-origin /api/img-proxy instead;
-//  - no `type` is declared, since covers are a mix of JPEG and PNG.
+//  - no `type` is declared, since covers are a mix of JPEG and PNG;
+//  - when the tracker's sheet has its own cover image for the era (see
+//    ./sheetCovers.ts), that one is preferred over ibb.co / imgur links: it is
+//    served from our origin as a plain image, which AirPlay receivers reliably
+//    pick up, where the page-link covers often left a placeholder on the TV.
 
 function artworkSrc(directUrl: string): string {
   const url = fixMzstaticUrl(directUrl);
-  if (typeof window === 'undefined' || !/^https?:\/\//i.test(url)) return url;
+  if (typeof window === 'undefined') return url;
+  // Sheet covers come back as relative /api/sheet-image?... paths. Hand iOS an
+  // absolute URL so it doesn't depend on how it resolves relative artwork.
+  if (url.startsWith('/') && !url.startsWith('//')) return `${window.location.origin}${url}`;
+  if (!/^https?:\/\//i.test(url)) return url;
   const host = window.location.hostname;
   // The Pages Function proxy doesn't exist under the local Vite dev server.
   if (host === 'localhost' || host === '127.0.0.1') return url;
@@ -641,11 +651,29 @@ function artworkSrc(directUrl: string): string {
   return `${window.location.origin}/api/img-proxy?url=${encodeURIComponent(url)}`;
 }
 
+// Covers on these hosts are the ones a sheet cover should replace. Others
+// (Spotify, Apple Music, our own origin) load fine and may be song-specific.
+function isPageLinkCover(url: string): boolean {
+  if (needsPageResolve(url)) return true;
+  try {
+    return /(^|\.)(ibb\.co|imgbb\.com|imgur\.com)$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 let nowPlayingToken = 0;
 
-export function setNowPlaying(meta: { title: string; artist: string; album: string; cover?: string }): void {
+export function setNowPlaying(meta: {
+  title: string; artist: string; album: string; cover?: string;
+  // Era name + tracker slug, used to look up the sheet's own cover image.
+  era?: string; tracker?: string;
+}): void {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   const token = ++nowPlayingToken;
+  // Set once the sheet cover is applied, so a late page-link resolve can't
+  // replace it with the less reliable image.
+  let haveSheetCover = false;
   const apply = (direct: string | null) => {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -662,10 +690,17 @@ export function setNowPlaying(meta: { title: string; artist: string; album: stri
     // (unless another track has been set in the meantime).
     apply(null);
     void resolveImbbUrl(cover).then((direct) => {
-      if (direct && token === nowPlayingToken) apply(direct);
+      if (direct && token === nowPlayingToken && !haveSheetCover) apply(direct);
     });
   } else {
     apply(cover || null);
+  }
+  if (!cover || isPageLinkCover(cover)) {
+    void sheetCoverFor(meta.tracker, meta.era).then((sheet) => {
+      if (!sheet || token !== nowPlayingToken) return;
+      haveSheetCover = true;
+      apply(sheet);
+    });
   }
 }
 
@@ -681,6 +716,8 @@ function updateMediaSession(): void {
     artist: state.currentArtistLabel || parseArtistFromSong(song.name, song.extra, eraName),
     album: eraName,
     cover,
+    era: eraName,
+    tracker: (song as any).tracker || activeConfig.slug,
   });
   try {
     navigator.mediaSession.setActionHandler('play', () => play());

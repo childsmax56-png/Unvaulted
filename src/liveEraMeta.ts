@@ -1,5 +1,5 @@
-import axios from 'axios';
 import { activeConfig } from './artists/activeConfig';
+import { fetchEraMeta, type EraMeta } from './player/sheetCovers';
 
 // Live era metadata from the tracker's Google Sheet, layered over the bundled
 // artist config (src/artists/<slug>.ts):
@@ -72,16 +72,13 @@ export function applyLiveEras(eras: ErasMap | undefined): void {
   }
 }
 
-interface EraMeta { image?: string; description?: string }
-
 // Fetch live era covers (+ descriptions for trackers whose a.ts CSV doesn't carry
 // them) and merge into the config. Resolves true when anything changed, so the
 // caller can re-render. Era names are matched loosely against the loaded eras.
 export async function loadLiveEraArtwork(slug: string, eras: ErasMap | undefined): Promise<boolean> {
   let meta: Record<string, EraMeta>;
   try {
-    const res = await axios.get(`/api/${slug}/era-meta`, { timeout: 30000 });
-    meta = res.data?.eras ?? {};
+    meta = await fetchEraMeta(slug);
   } catch {
     return false;
   }

@@ -2379,6 +2379,8 @@ export default function App() {
         artist: currentArtistLabel || parseArtistFromSong(currentSong.name, currentSong.extra, actualEraName),
         album: cleanActualEraName,
         cover: coverImage,
+        era: actualEraName,
+        tracker: (currentSong as any).tracker || ARTIST_SLUG,
       });
 
       if (settings.discordRPC) {
