@@ -662,6 +662,52 @@ function isPageLinkCover(url: string): boolean {
   }
 }
 
+// AirPlay TVs (Samsung, LG, Vizio, ...) show the title from Now Playing but
+// often drop the cover unless it is a modest-size JPEG: the phone shows the
+// art, the TV a placeholder. Covers here are mostly big PNGs, so each one is
+// redrawn as a center-cropped 512x512 JPEG and handed over as a blob: URL.
+// Needs a CORS-readable source: our origin, /api/img-proxy and /api/sheet-image
+// all send Access-Control-Allow-Origin. On failure the original stays.
+const AIRPLAY_ART_SIZE = 512;
+// Only the latest cover's JPEG is kept; the previous blob is revoked when a
+// different cover is converted.
+let lastJpeg: { src: string; url: Promise<string | null> } | null = null;
+
+function toAirPlayJpeg(src: string): Promise<string | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve(null);
+  if (lastJpeg?.src === src) return lastJpeg.url;
+  const previous = lastJpeg;
+  const url = new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.decoding = 'async';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) return resolve(null);
+        const side = Math.min(w, h);
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = AIRPLAY_ART_SIZE;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(null);
+        ctx.fillStyle = '#000'; // JPEG has no alpha; transparent PNGs go on black
+        ctx.fillRect(0, 0, AIRPLAY_ART_SIZE, AIRPLAY_ART_SIZE);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, AIRPLAY_ART_SIZE, AIRPLAY_ART_SIZE);
+        canvas.toBlob((blob) => resolve(blob ? URL.createObjectURL(blob) : null), 'image/jpeg', 0.9);
+      } catch {
+        resolve(null); // tainted canvas (no CORS) or out of memory
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  lastJpeg = { src, url };
+  // Free the previous cover's blob once this one is ready to take its place.
+  void url.then(() => previous?.url.then(old => { if (old) URL.revokeObjectURL(old); }));
+  return url;
+}
+
 let nowPlayingToken = 0;
 
 export function setNowPlaying(meta: {
@@ -674,15 +720,28 @@ export function setNowPlaying(meta: {
   // Set once the sheet cover is applied, so a late page-link resolve can't
   // replace it with the less reliable image.
   let haveSheetCover = false;
-  const apply = (direct: string | null) => {
+  let applied = 0;
+  const setMeta = (src: string | null) => {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: meta.title,
         artist: meta.artist,
         album: meta.album,
-        artwork: direct ? [{ src: artworkSrc(direct), sizes: '512x512' }] : [],
+        artwork: !src ? []
+          : src.startsWith('blob:') ? [{ src, sizes: '512x512', type: 'image/jpeg' }]
+          : [{ src, sizes: '512x512' }],
       });
     } catch { /* MediaMetadata unsupported */ }
+  };
+  const apply = (direct: string | null) => {
+    const seq = ++applied;
+    const src = direct ? artworkSrc(direct) : null;
+    setMeta(src);
+    if (!src) return;
+    // Swap in a 512x512 JPEG copy once it's ready (see toAirPlayJpeg).
+    void toAirPlayJpeg(src).then((jpeg) => {
+      if (jpeg && token === nowPlayingToken && seq === applied) setMeta(jpeg);
+    });
   };
   const cover = meta.cover || '';
   if (cover && needsPageResolve(cover)) {
