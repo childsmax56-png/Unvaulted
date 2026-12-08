@@ -1,23 +1,27 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { SiDiscord, SiReddit, SiTiktok, SiX } from 'react-icons/si';
-import { RefreshCw, LogIn, LogOut, User, X, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  RefreshCw, LogIn, LogOut, User, X, ShieldCheck, Search, Settings as SettingsIcon, Menu, LayoutGrid,
+  History, Mic, Archive, Scissors, Radio, ListMusic, Users, BarChart3, FileSpreadsheet, SquarePlus,
+  Layers, Headphones, Download, Star, MoreHorizontal, Link as LinkIcon, Check, ArrowRight,
+  type LucideIcon,
+} from 'lucide-react';
 import { ARTIST_LIST } from './artists/registry';
 import type { ArtistConfig } from './artists/types';
 import { useSettings, LOADING_SCREENS } from './SettingsContext';
 import { Img } from './utils';
 import { useHasActiveAudio } from './player/audioStore';
 import { fetchGlobalVisitCounts, getUserVisitCounts, type VisitCounts } from './visits';
-import { AlternateTrackerButton } from './components/AlternateTrackerButton';
 import { AlertsBell } from './components/AlertsBell';
 import { applyCloudTrackerData } from './dataSync';
+import './LandingPage.css';
 
 type SortMode = 'featured' | 'az' | 'popular' | 'yours';
-const SORT_OPTIONS: { id: SortMode; label: string }[] = [
-  { id: 'featured', label: 'Featured' },
-  { id: 'az', label: 'A–Z' },
-  { id: 'popular', label: 'Most visited' },
-  { id: 'yours', label: 'Your most visited' },
+const SORT_OPTIONS: { id: SortMode; label: string; title: string }[] = [
+  { id: 'featured', label: 'Featured', title: 'Featured order' },
+  { id: 'az', label: 'A–Z', title: 'Alphabetical' },
+  { id: 'popular', label: 'Popular', title: 'Most visited by everyone' },
+  { id: 'yours', label: 'Yours', title: 'Your most visited' },
 ];
 
 // Handles the Spotify PKCE OAuth callback that redirects back to unvaulted.cc/?code=...
@@ -512,15 +516,6 @@ function LandingSettingsPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-function GearIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </svg>
-  );
-}
-
 const VG_API = 'https://unvaulted.cc';
 const TOKEN_KEY = 'vg_token';
 const USER_KEY = 'vg_user';
@@ -629,255 +624,6 @@ function useIsAdmin(user: VGUser | null): boolean {
   return isAdmin;
 }
 
-// ─── Card components ──────────────────────────────────────────────────────────
-
-type CardVariant = 'featured' | 'medium' | 'small';
-
-const VARIANT_ASPECT: Record<CardVariant, string> = { featured: '1/1', medium: '1/1', small: '1/1' };
-const VARIANT_LOGO_HEIGHT_PX: Record<CardVariant, number> = { featured: 260, medium: 160, small: 100 };
-const VARIANT_RADIUS: Record<CardVariant, number> = { featured: 14, medium: 14, small: 10 };
-const LOGO_HEIGHT: Record<CardVariant, number> = { featured: 38, medium: 28, small: 20 };
-const NAME_SIZE: Record<CardVariant, number> = { featured: 18, medium: 14, small: 11 };
-const ARTIST_SIZE: Record<CardVariant, number> = { featured: 12, medium: 11, small: 9 };
-const CARD_PADDING: Record<CardVariant, string> = { featured: '24px 16px 14px', medium: '20px 12px 10px', small: '14px 10px 8px' };
-const LOGO_PADDING: Record<CardVariant, string> = { featured: '18px', medium: '14px', small: '10px' };
-
-const FAVORITES_KEY = 'vg_favorite_artists';
-function useFavoriteArtists() {
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]'); } catch { return []; }
-  });
-  const toggleFavorite = (slug: string) => {
-    setFavorites(prev => {
-      const next = prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug];
-      localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
-      return next;
-    });
-  };
-  return { favorites, toggleFavorite };
-}
-
-function FavoriteButton({ active, onToggle }: { active: boolean; onToggle: (e: React.MouseEvent) => void }) {
-  return (
-    <button
-      onClick={onToggle}
-      aria-label={active ? 'Unfavorite artist' : 'Favorite artist'}
-      style={{
-        position: 'absolute', top: 6, left: 6, zIndex: 2,
-        width: 22, height: 22, borderRadius: 6, border: 'none', cursor: 'pointer',
-        background: active ? 'rgba(201,162,36,0.25)' : 'rgba(0,0,0,0.4)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        transition: 'background 0.15s',
-      }}
-    >
-      <svg width="11" height="11" viewBox="0 0 24 24" fill={active ? '#C9A224' : 'none'} stroke={active ? '#C9A224' : 'rgba(255,255,255,0.6)'} strokeWidth="2">
-        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-      </svg>
-    </button>
-  );
-}
-
-function EditorialArtistCard({ config, showPhoto, variant, isFavorite, onToggleFavorite }: {
-  config: ArtistConfig;
-  showPhoto: boolean;
-  variant: CardVariant;
-  isFavorite?: boolean;
-  onToggleFavorite?: (slug: string) => void;
-}) {
-  const navigate = useNavigate();
-  const accent = config.accentColor;
-  const handleToggleFavorite = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onToggleFavorite?.(config.slug);
-  };
-  const photoUrl = showPhoto && config.artistPhotoUrl ? config.artistPhotoUrl : null;
-  const aspectRatio = VARIANT_ASPECT[variant];
-  const borderRadius = VARIANT_RADIUS[variant];
-
-  const onEnter = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.currentTarget.style.borderColor = `${accent}66`;
-    e.currentTarget.style.transform = 'translateY(-2px)';
-  };
-  const onLeave = (e: React.MouseEvent<HTMLDivElement>, base: string) => {
-    e.currentTarget.style.borderColor = base;
-    e.currentTarget.style.transform = '';
-  };
-
-  if (photoUrl) {
-    return (
-      <div
-        onClick={() => navigate(`/${config.slug}`)}
-        onMouseEnter={onEnter}
-        onMouseLeave={e => onLeave(e, 'transparent')}
-        style={{
-          position: 'relative', borderRadius, overflow: 'hidden', cursor: 'pointer',
-          aspectRatio, border: '1px solid transparent', background: '#111',
-          transition: 'border-color 0.2s, transform 0.15s',
-        }}
-      >
-        <Img w={400}
-          src={photoUrl}
-          alt={config.artistLabel}
-          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: config.photoObjectPosition ?? 'top center' }}
-        />
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.2) 55%, transparent 100%)' }} />
-        {!config.alternateTrackers?.length && (
-          <div style={{ position: 'absolute', top: 10, right: 10, width: 7, height: 7, borderRadius: '50%', background: accent }} />
-        )}
-        {onToggleFavorite && <FavoriteButton active={!!isFavorite} onToggle={handleToggleFavorite} />}
-        <AlternateTrackerButton config={config} />
-        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: CARD_PADDING[variant] }}>
-          {variant === 'featured' && (
-            <div style={{ display: 'inline-block', fontSize: 9, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', background: 'rgba(201,162,36,0.25)', color: '#C9A224', padding: '2px 7px', borderRadius: 4, marginBottom: 6 }}>Featured</div>
-          )}
-          <div style={{ fontSize: NAME_SIZE[variant], fontWeight: 800, color: '#fff', letterSpacing: '-0.01em', lineHeight: 1.1 }}>{config.artistLabel}</div>
-        </div>
-      </div>
-    );
-  }
-
-  // Text-only fallback (no photo)
-  const baseBorder = variant === 'featured' ? `${accent}30` : 'rgba(255,255,255,0.07)';
-  return (
-    <div
-      onClick={() => navigate(`/${config.slug}`)}
-      onMouseEnter={onEnter}
-      onMouseLeave={e => onLeave(e, baseBorder)}
-      style={{
-        position: 'relative', borderRadius, overflow: 'hidden', cursor: 'pointer',
-        minHeight: VARIANT_LOGO_HEIGHT_PX[variant], background: variant === 'featured' ? `${accent}0a` : '#0f0f0f',
-        border: `1px solid ${baseBorder}`,
-        padding: LOGO_PADDING[variant],
-        display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-        transition: 'border-color 0.2s, transform 0.15s',
-      }}
-    >
-      {onToggleFavorite && <FavoriteButton active={!!isFavorite} onToggle={handleToggleFavorite} />}
-      <AlternateTrackerButton config={config} />
-      <div>
-        {variant === 'featured' && (
-          <div style={{ display: 'inline-block', fontSize: 9, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', background: `${accent}20`, color: accent, padding: '2px 7px', borderRadius: 4, marginBottom: 10 }}>Featured</div>
-        )}
-        <div style={{ fontSize: NAME_SIZE[variant], fontWeight: 900, color: accent, letterSpacing: '-0.02em' }}>{config.artistLabel}</div>
-      </div>
-    </div>
-  );
-}
-
-function ExternalSmallCard({ href, label, logoSrc, logoAlt, accent, photoSrc, variant = 'small' }: {
-  href: string; label: string; logoSrc: string; logoAlt: string; accent: string; photoSrc?: string; variant?: CardVariant;
-}) {
-  const onEnter = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.currentTarget.style.borderColor = `${accent}66`;
-    e.currentTarget.style.transform = 'translateY(-2px)';
-  };
-  const onLeave = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.currentTarget.style.borderColor = photoSrc ? 'transparent' : 'rgba(255,255,255,0.07)';
-    e.currentTarget.style.transform = '';
-  };
-
-  if (photoSrc) {
-    return (
-      <a
-        href={href} target="_blank" rel="noopener noreferrer"
-        onMouseEnter={onEnter} onMouseLeave={onLeave}
-        style={{
-          position: 'relative', borderRadius: 10, overflow: 'hidden', cursor: 'pointer',
-          aspectRatio: '1/1', border: '1px solid transparent', background: '#111',
-          display: 'block', textDecoration: 'none',
-          transition: 'border-color 0.2s, transform 0.15s',
-        }}
-      >
-        <Img w={400} src={photoSrc} alt={label} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top center' }} />
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.2) 55%, transparent 100%)' }} />
-        <div style={{ position: 'absolute', top: 10, right: 10, width: 7, height: 7, borderRadius: '50%', background: accent }} />
-        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '14px 10px 8px' }}>
-          <div style={{ fontSize: 11, fontWeight: 800, color: '#fff', lineHeight: 1.1 }}>{label}</div>
-          <div style={{ fontSize: 9, color: 'rgba(255,255,255,0.5)', marginTop: 2, textTransform: 'uppercase', letterSpacing: '0.05em' }}>{logoAlt}</div>
-        </div>
-      </a>
-    );
-  }
-
-  return (
-    <a
-      href={href} target="_blank" rel="noopener noreferrer"
-      onMouseEnter={onEnter} onMouseLeave={onLeave}
-      style={{
-        position: 'relative', borderRadius: VARIANT_RADIUS[variant], overflow: 'hidden', cursor: 'pointer',
-        minHeight: VARIANT_LOGO_HEIGHT_PX[variant], background: '#0f0f0f',
-        border: '1px solid rgba(255,255,255,0.07)',
-        padding: LOGO_PADDING.small,
-        display: 'flex', flexDirection: 'column', justifyContent: 'space-between',
-        textDecoration: 'none',
-        transition: 'border-color 0.2s, transform 0.15s',
-      }}
-    >
-      <img
-        src={logoSrc} alt={logoAlt}
-        style={{ display: 'block', height: LOGO_HEIGHT.small, width: 'auto', maxWidth: '100%', objectFit: 'contain', objectPosition: 'left center' }}
-        onError={e => {
-          const img = e.currentTarget;
-          img.style.display = 'none';
-          const fb = img.nextElementSibling as HTMLElement;
-          if (fb) fb.style.display = 'block';
-        }}
-      />
-      <div style={{ display: 'none', fontSize: 13, fontWeight: 900, color: accent }}>{logoAlt}</div>
-      <div style={{ fontSize: 9, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.1em', color: `${accent}aa` }}>{label}</div>
-    </a>
-  );
-}
-
-function BigLinkCard({ href, accent, badge, titleMain, titleAccent, subtitle, watermark }: {
-  href: string; accent: string; badge: string; titleMain: string; titleAccent: string; subtitle: string; watermark: string;
-}) {
-  return (
-    <a
-      href={href}
-      style={{
-        position: 'relative',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
-        padding: '28px 28px 24px',
-        background: '#0f0f0f',
-        border: '1px solid rgba(255,255,255,0.06)',
-        borderRadius: 16,
-        textDecoration: 'none',
-        color: '#fff',
-        overflow: 'hidden',
-        minHeight: 140,
-        transition: 'border-color 0.2s, transform 0.15s, box-shadow 0.2s',
-      }}
-      onMouseEnter={e => {
-        const el = e.currentTarget as HTMLAnchorElement;
-        el.style.borderColor = `${accent}66`;
-        el.style.transform = 'translateY(-3px)';
-        el.style.boxShadow = `0 16px 48px rgba(0,0,0,0.5)`;
-      }}
-      onMouseLeave={e => {
-        const el = e.currentTarget as HTMLAnchorElement;
-        el.style.borderColor = 'rgba(255,255,255,0.06)';
-        el.style.transform = '';
-        el.style.boxShadow = '';
-      }}
-    >
-      <div style={{ position: 'relative', zIndex: 1 }}>
-        <div style={{ display: 'inline-block', fontSize: 10, fontWeight: 700, letterSpacing: '0.2em', textTransform: 'uppercase', color: accent, background: `${accent}1a`, border: `1px solid ${accent}33`, borderRadius: 4, padding: '3px 8px', marginBottom: 14 }}>{badge}</div>
-        <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: '-0.02em', lineHeight: 1.1 }}>{titleMain} <span style={{ color: accent }}>{titleAccent}</span></div>
-      </div>
-      <div style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 24 }}>
-        <span style={{ fontSize: 12, fontWeight: 500, color: 'rgba(255,255,255,0.45)', letterSpacing: '0.05em', textTransform: 'uppercase' }}>{subtitle}</span>
-        <div style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <svg viewBox="0 0 12 12" fill="none" strokeWidth="1.5" style={{ width: 12, height: 12, stroke: 'rgba(255,255,255,0.45)' }}><path d="M2 10L10 2M10 2H4M10 2v6" /></svg>
-        </div>
-      </div>
-      <div style={{ position: 'absolute', right: -8, bottom: -16, fontSize: 120, fontWeight: 900, letterSpacing: '-0.05em', color: 'rgba(255,255,255,0.025)', lineHeight: 1, pointerEvents: 'none', userSelect: 'none' }}>{watermark}</div>
-    </a>
-  );
-}
-
 const SHEET_URLS: Record<string, string> = {
   yzygold:    'https://docs.google.com/spreadsheets/d/12nGHPPh5dVTfLuBLVQYzC3QgPxKfvp-jgCoNccvEasM/edit?gid=199908479#gid=199908479',
   yegold:     'https://docs.google.com/spreadsheets/d/1shKl9S-r5d1vgzYGSEyWflyyn0LS_AKJ7Ydjsczbb0Y/edit?gid=34972268#gid=34972268',
@@ -965,96 +711,201 @@ const SHEET_URLS: Record<string, string> = {
   d4vdgold:       'https://docs.google.com/spreadsheets/d/1N6_EyCC6AM_cpFkIJivCN0kWzEwJRev7vQCmFAChnjk/edit?gid=1194098099#gid=1194098099',
 };
 
-function ShareButton({ url, accent }: { url: string; accent?: string }) {
-  const [copied, setCopied] = useState(false);
-  const color = accent ?? 'rgba(255,255,255,0.4)';
+// ─── Navigation ───────────────────────────────────────────────────────────────
 
-  const handleClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(url).then(() => {
+interface NavLink { href: string; label: string; desc: string; icon: LucideIcon }
+
+const NAV: Record<string, NavLink> = {
+  changelog: { href: '/changes', label: 'Changelog', desc: 'Every new song & link, with alerts', icon: History },
+  producers: { href: '/producers', label: 'Producers & features', desc: 'Every beat and verse, across artists', icon: Mic },
+  archive:   { href: '/archive', label: 'Tracker archive', desc: 'Old copies, the Leaktionary, templates', icon: Archive },
+  yedits:    { href: '/yeditsgold', label: 'YEdits Gold', desc: 'Fan edits', icon: Scissors },
+  foryou:    { href: '/foryou', label: 'For you', desc: 'A feed picked from what you play', icon: Radio },
+  playlists: { href: '/playlists', label: 'Playlists', desc: 'Favorites from every tracker', icon: ListMusic },
+  rooms:     { href: '/rooms', label: 'Listening rooms', desc: 'Shared queue & chat', icon: Users },
+  stats:     { href: '/listening', label: 'Your stats', desc: 'What you’ve been playing', icon: BarChart3 },
+  mytracker: { href: '/my-tracker', label: 'My tracker', desc: 'Link your own Google Sheet', icon: FileSpreadsheet },
+  build:     { href: '/community', label: 'Build a tracker', desc: 'Create one & browse community trackers', icon: SquarePlus },
+  tierlist:  { href: '/tierlist', label: 'Tier list', desc: 'Rank songs from any artist', icon: Layers },
+  leakle:    { href: '/guess', label: 'Leakle', desc: 'Guess the song from a snippet', icon: Headphones },
+};
+
+const NAV_GROUPS: { label: string; items: NavLink[] }[] = [
+  { label: 'Browse', items: [NAV.changelog, NAV.producers, NAV.archive, NAV.yedits] },
+  { label: 'Listen', items: [NAV.foryou, NAV.playlists, NAV.rooms, NAV.stats] },
+  { label: 'Make', items: [NAV.mytracker, NAV.build, NAV.tierlist] },
+  { label: 'Play', items: [NAV.leakle] },
+];
+
+const QUICK_LINKS = [NAV.changelog, NAV.playlists, NAV.rooms, NAV.leakle];
+
+const SOCIALS = [
+  { href: 'https://discord.gg/KXUaqbxjqz', label: 'Discord' },
+  { href: 'https://www.reddit.com/r/unvaulted/', label: 'Reddit' },
+  { href: 'https://www.tiktok.com/@vault.gold', label: 'TikTok' },
+  { href: 'https://x.com/unvaultedcc', label: 'X' },
+];
+
+function Socials({ className }: { className?: string }) {
+  return (
+    <div className={className}>
+      {SOCIALS.map(s => <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a>)}
+    </div>
+  );
+}
+
+// Closes a popover on an outside click or Escape.
+function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, ref, close]);
+}
+
+// ─── Tracker cards ────────────────────────────────────────────────────────────
+
+const FAVORITES_KEY = 'vg_favorite_artists';
+function useFavoriteArtists() {
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]'); } catch { return []; }
+  });
+  const toggleFavorite = (slug: string) => {
+    setFavorites(prev => {
+      const next = prev.includes(slug) ? prev.filter(s => s !== slug) : [...prev, slug];
+      localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+  return { favorites, toggleFavorite };
+}
+
+function TrackerCard({ config, isFavorite, onToggleFavorite }: {
+  config: ArtistConfig;
+  isFavorite: boolean;
+  onToggleFavorite: (slug: string) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuOpen, ref, closeMenu);
+
+  const href = `/${config.slug}`;
+  const sheet = SHEET_URLS[config.slug];
+  const alts = config.alternateTrackers ?? [];
+
+  const copyLink = () => {
+    navigator.clipboard.writeText(`${window.location.origin}${href}`).then(() => {
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => { setCopied(false); setMenuOpen(false); }, 1000);
     });
   };
 
   return (
-    <button
-      onClick={handleClick}
-      style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-        padding: '7px 10px', borderRadius: 8,
-        background: copied ? `${color}18` : 'rgba(255,255,255,0.04)',
-        border: `1px solid ${copied ? `${color}44` : 'rgba(255,255,255,0.08)'}`,
-        color: copied ? color : 'rgba(255,255,255,0.45)',
-        fontSize: 11, fontWeight: 600, letterSpacing: '0.04em',
-        cursor: 'pointer', transition: 'background 0.15s, color 0.15s, border-color 0.15s',
-        flex: 1, minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap',
-      }}
-      onMouseEnter={e => {
-        if (copied) return;
-        const el = e.currentTarget;
-        el.style.background = `${color}18`;
-        el.style.borderColor = `${color}44`;
-        el.style.color = color;
-      }}
-      onMouseLeave={e => {
-        if (copied) return;
-        const el = e.currentTarget;
-        el.style.background = 'rgba(255,255,255,0.04)';
-        el.style.borderColor = 'rgba(255,255,255,0.08)';
-        el.style.color = 'rgba(255,255,255,0.45)';
-      }}
-    >
-      {copied ? (
-        <>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-          Copied!
-        </>
-      ) : (
-        <>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
-          Share
-        </>
+    <div className={`lp-card${menuOpen ? ' menu-open' : ''}`} ref={ref}>
+      <Link className="lp-card-img" to={href} aria-label={config.artistLabel}>
+        {config.artistPhotoUrl ? (
+          <Img w={400} src={config.artistPhotoUrl} alt="" style={{ objectPosition: config.photoObjectPosition ?? 'top center' }} />
+        ) : (
+          <span className="lp-card-fallback" style={{ color: config.accentColor }}>{config.artistLabel}</span>
+        )}
+      </Link>
+      <div className="lp-card-meta">
+        <Link className="lp-card-name" to={href} title={config.artistLabel}>{config.artistLabel}</Link>
+        <button
+          className={`lp-card-star${isFavorite ? ' on' : ''}`}
+          onClick={() => onToggleFavorite(config.slug)}
+          aria-pressed={isFavorite}
+          aria-label={isFavorite ? `Remove ${config.artistLabel} from favorites` : `Add ${config.artistLabel} to favorites`}
+          title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+        >
+          <Star size={15} />
+        </button>
+        <button
+          className="lp-card-more"
+          onClick={() => setMenuOpen(o => !o)}
+          aria-expanded={menuOpen}
+          aria-haspopup="menu"
+          aria-label={`More options for ${config.artistLabel}`}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+      </div>
+      {alts.length > 0 && (
+        <div className="lp-card-alts">+{alts.length} alt tracker{alts.length > 1 ? 's' : ''}</div>
       )}
-    </button>
+      {menuOpen && (
+        <div className="lp-menu" role="menu">
+          <button role="menuitem" onClick={() => { onToggleFavorite(config.slug); setMenuOpen(false); }}>
+            <Star size={15} /> {isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+          </button>
+          {sheet && (
+            <a role="menuitem" href={sheet} target="_blank" rel="noopener noreferrer" onClick={() => setMenuOpen(false)}>
+              <FileSpreadsheet size={15} /> Open spreadsheet
+            </a>
+          )}
+          <button role="menuitem" onClick={copyLink}>
+            {copied ? <Check size={15} /> : <LinkIcon size={15} />} {copied ? 'Copied' : 'Copy link'}
+          </button>
+          {alts.length > 0 && (
+            <>
+              <hr />
+              <div className="lp-menu-label">Alternate trackers</div>
+              {alts.map(alt => (
+                <Link role="menuitem" key={alt.slug} to={`/${alt.slug}`}>
+                  <Layers size={15} /> {alt.label}
+                </Link>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
-function SheetButton({ href, accent }: { href: string; accent?: string }) {
-  const color = accent ?? 'rgba(255,255,255,0.4)';
+function FeaturedTracker({ config }: { config: ArtistConfig }) {
+  const href = `/${config.slug}`;
+  const sheet = SHEET_URLS[config.slug];
+  const alts = config.alternateTrackers ?? [];
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={e => e.stopPropagation()}
-      style={{
-        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-        padding: '7px 10px', borderRadius: 8,
-        background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
-        color: 'rgba(255,255,255,0.45)', fontSize: 11, fontWeight: 600,
-        letterSpacing: '0.04em', textDecoration: 'none', flex: 1,
-        minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap',
-        transition: 'background 0.15s, color 0.15s, border-color 0.15s',
-      }}
-      onMouseEnter={e => {
-        const el = e.currentTarget;
-        el.style.background = `${color}18`;
-        el.style.borderColor = `${color}44`;
-        el.style.color = color;
-      }}
-      onMouseLeave={e => {
-        const el = e.currentTarget;
-        el.style.background = 'rgba(255,255,255,0.04)';
-        el.style.borderColor = 'rgba(255,255,255,0.08)';
-        el.style.color = 'rgba(255,255,255,0.45)';
-      }}
-    >
-      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
-      </svg>
-      Spreadsheet
-    </a>
+    <div className="lp-featured">
+      <Link className="lp-featured-photo" to={href} aria-label={config.artistLabel}>
+        {config.artistPhotoUrl && (
+          <Img w={900} eager src={config.artistPhotoUrl} alt="" style={{ objectPosition: config.photoObjectPosition ?? 'center 20%' }} />
+        )}
+      </Link>
+      <div className="lp-featured-body">
+        <div className="lp-eyebrow">Featured tracker</div>
+        <h1>{config.artistLabel}</h1>
+        {alts.length > 0 && (
+          <div className="lp-alt-links">
+            Also tracked as{' '}
+            {alts.map((alt, i) => (
+              <span key={alt.slug}>
+                <Link to={`/${alt.slug}`}>{alt.label}</Link>
+                {i < alts.length - 2 ? ', ' : i === alts.length - 2 ? ' and ' : ''}
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="lp-featured-actions">
+          <Link className="lp-btn lp-btn-primary" to={href}>Open tracker <ArrowRight size={15} /></Link>
+          {sheet && (
+            <a className="lp-btn lp-btn-ghost" href={sheet} target="_blank" rel="noopener noreferrer">
+              <FileSpreadsheet size={15} /> Spreadsheet
+            </a>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1271,22 +1122,91 @@ function AuthModal({ onGoogle, onSignedIn, onClose }: {
   );
 }
 
+function UserMenu({ user, isAdmin, onSignOut }: { user: VGUser; isAdmin: boolean; onSignOut: () => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, ref, close);
+  return (
+    <div className="lp-user" ref={ref}>
+      <button className="lp-user-btn" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" title={user.username}>
+        <span className="lp-avatar">{user.username.slice(0, 1)}</span>
+        <span className="lp-hide-sm">{user.username}</span>
+      </button>
+      {open && (
+        <div className="lp-menu" role="menu">
+          <a role="menuitem" href={`/u/${encodeURIComponent(user.username)}`}><User size={15} /> Your profile</a>
+          {isAdmin && <a role="menuitem" href="/admin"><ShieldCheck size={15} /> Admin</a>}
+          <hr />
+          <button role="menuitem" onClick={() => { setOpen(false); onSignOut(); }}><LogOut size={15} /> Sign out</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MoreSheet({ onClose, onOpenSettings }: { onClose: () => void; onOpenSettings: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <>
+      <div className="lp-scrim" onClick={onClose} />
+      <div className="lp-sheet" role="dialog" aria-label="All features">
+        {NAV_GROUPS.map(group => (
+          <div className="lp-sheet-group" key={group.label}>
+            <h3>{group.label}</h3>
+            {group.items.map(item => (
+              <a key={item.href} className="lp-sheet-item" href={item.href}>
+                <span className="lp-ic"><item.icon size={16} /></span>{item.label}
+              </a>
+            ))}
+          </div>
+        ))}
+        <div className="lp-sheet-foot">
+          <button className="lp-sheet-item" onClick={() => { onClose(); onOpenSettings(); }}>
+            <span className="lp-ic"><SettingsIcon size={16} /></span>Settings
+          </button>
+          <a className="lp-sheet-item" href="/download">
+            <span className="lp-ic"><Download size={16} /></span>Get the app
+          </a>
+          <Socials className="lp-socials" />
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function LandingPage() {
   useSpotifyCallback();
   const [showSettings, setShowSettings] = useState(false);
-  const [showAll, setShowAll] = useState(false);
   const [showConsent, setShowConsent] = useState(false);
-  const [socialOpen, setSocialOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('featured');
   const [globalVisits, setGlobalVisits] = useState<VisitCounts>({});
   const [userVisits] = useState<VisitCounts>(getUserVisitCounts);
-  const { settings } = useSettings();
-  const showPhotos = true;
   const { user, signIn, signInWithGoogle, signOut } = useVGAuth();
   const isAdmin = useIsAdmin(user);
   const { favorites, toggleFavorite } = useFavoriteArtists();
   const isFavorite = (slug: string) => favorites.includes(slug);
+  const hasAudio = useHasActiveAudio();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const closeMore = useCallback(() => setShowMore(false), []);
+
+  // "/" jumps to search, like most sites with a search box.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key !== '/' || t?.closest('input, textarea, [contenteditable="true"]')) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const query = searchQuery.trim().toLowerCase();
   const matchesQuery = (c: ArtistConfig) => {
@@ -1318,467 +1238,172 @@ export function LandingPage() {
   }, [sortMode, visitsLoaded]);
 
   const gridList = ARTIST_LIST.filter(c => !c.hidden);
-
+  const featured = gridList[0];
   const favoriteConfigs = gridList.filter(c => isFavorite(c.slug));
 
-  // Sorted flat list for the non-featured sort modes. A stable sort keeps the
-  // original (featured) order as the tiebreaker for equal keys.
+  // A stable sort keeps the original (featured) order as the tiebreaker.
   const sortedList = (() => {
-    if (sortMode === 'az') {
-      return [...gridList].sort((a, b) => a.artistLabel.localeCompare(b.artistLabel));
-    }
-    if (sortMode === 'popular') {
-      return [...gridList].sort((a, b) => (globalVisits[b.slug] ?? 0) - (globalVisits[a.slug] ?? 0));
-    }
-    if (sortMode === 'yours') {
-      return [...gridList].sort((a, b) => (userVisits[b.slug] ?? 0) - (userVisits[a.slug] ?? 0));
-    }
-    return gridList;
+    if (sortMode === 'az') return [...gridList].sort((a, b) => a.artistLabel.localeCompare(b.artistLabel));
+    if (sortMode === 'popular') return [...gridList].sort((a, b) => (globalVisits[b.slug] ?? 0) - (globalVisits[a.slug] ?? 0));
+    if (sortMode === 'yours') return [...gridList].sort((a, b) => (userVisits[b.slug] ?? 0) - (userVisits[a.slug] ?? 0));
+    return gridList.filter(c => c !== featured); // the featured tracker already has the banner
   })();
 
-  const featured = gridList[0];
-  // Pinned 2×2 next to the featured card: Carti, Tyler, A$AP Rocky, Drake
-  const topRight = gridList.slice(1, 5);
-  const smallArtists = gridList.slice(5);
-  const allSmall = smallArtists.map(c => ({ type: 'artist' as const, config: c }));
-  const INITIAL_SMALL = 4;
-  const visibleSmall = showAll ? allSmall : allSmall.slice(0, INITIAL_SMALL);
-  const hiddenCount = allSmall.length - INITIAL_SMALL;
+  const card = (config: ArtistConfig) => (
+    <TrackerCard key={config.slug} config={config} isFavorite={isFavorite(config.slug)} onToggleFavorite={toggleFavorite} />
+  );
 
   return (
-    <>
-    <div style={{
-      minHeight: '100vh',
-      background: '#050505',
-      color: '#fff',
-      fontFamily: "'Inter', system-ui, sans-serif",
-      WebkitFontSmoothing: 'antialiased',
-      padding: '16px 24px 48px',
-      // iOS PWA (standalone) renders behind the status bar / Dynamic Island because of
-      // viewport-fit=cover + apple-mobile-web-app-status-bar-style=black-translucent.
-      // Offset the top so the header (logo, gear, game buttons) stays reachable.
-      paddingTop: 'max(16px, calc(env(safe-area-inset-top) + 8px))',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-    }}>
+    <div className={`lp${hasAudio ? ' lp-has-audio' : ''}`}>
       {showSettings && <LandingSettingsPanel onClose={() => setShowSettings(false)} />}
       {showConsent && <AuthModal onGoogle={signInWithGoogle} onSignedIn={signIn} onClose={() => setShowConsent(false)} />}
+      {showMore && <MoreSheet onClose={closeMore} onOpenSettings={() => setShowSettings(true)} />}
 
-      <header style={{ textAlign: 'center', marginBottom: 40, width: '100%', maxWidth: 900, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <a
-              href="/guess"
-              title="Play Leakle"
-              style={{
-                background: 'rgba(255,215,0,0.08)', border: '1px solid rgba(255,215,0,0.35)',
-                borderRadius: 8, padding: '8px 12px', cursor: 'pointer', color: '#FFD700',
-                display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700,
-                textDecoration: 'none', transition: 'background 0.15s', flexShrink: 0,
-              }}
-              onMouseEnter={e => { (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255,215,0,0.18)'; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLAnchorElement).style.background = 'rgba(255,215,0,0.08)'; }}
-            >
-              🎧 <span className="game-btn-label">Leakle</span>
-            </a>
-          </div>
-          <button
-            onClick={() => setShowSettings(true)}
-            style={{
-              background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
-              borderRadius: 8, padding: '8px', cursor: 'pointer', color: 'rgba(255,255,255,0.5)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              transition: 'background 0.15s, color 0.15s', flexShrink: 0,
-            }}
-            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.1)'; (e.currentTarget as HTMLButtonElement).style.color = '#fff'; }}
-            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.05)'; (e.currentTarget as HTMLButtonElement).style.color = 'rgba(255,255,255,0.5)'; }}
-          >
-            <GearIcon />
-          </button>
-        </div>
-        <img
-          src="/logo.png"
-          alt="UNVAULTED"
-          style={{ height: 'auto', width: 'clamp(160px, 28vw, 280px)' }}
-          onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
-        />
-      </header>
-
-      <main style={{ width: '100%', maxWidth: 900, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div style={{ position: 'relative', width: '100%' }}>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-            style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}>
-            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
+      <header className="lp-topbar">
+        <Link className="lp-brand" to="/">
+          <img src="/logo.png" alt="UNVAULTED" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+        </Link>
+        <label className="lp-search">
+          <Search size={16} />
           <input
-            type="text"
+            ref={searchRef}
+            type="search"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search artists..."
-            style={{
-              width: '100%', padding: '11px 14px 11px 38px', borderRadius: 10,
-              background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)',
-              color: '#fff', fontSize: 14, fontFamily: 'inherit', outline: 'none',
-            }}
+            onKeyDown={e => { if (e.key === 'Escape') { setSearchQuery(''); e.currentTarget.blur(); } }}
+            placeholder="Search artists"
+            aria-label="Search artists"
+            autoComplete="off"
           />
+          <span className="lp-kbd lp-hide-sm">/</span>
+        </label>
+        <div className="lp-actions">
+          <AlertsBell className="lp-icon-btn" />
+          <button className="lp-icon-btn lp-hide-sm" onClick={() => setShowSettings(true)} aria-label="Settings" title="Settings">
+            <SettingsIcon size={16} />
+          </button>
+          {/* On phones the tab bar holds "More", but it hides while the player
+              is up, so the top bar takes over. */}
+          {hasAudio && (
+            <button className="lp-icon-btn lp-show-sm" onClick={() => setShowMore(true)} aria-label="All features">
+              <Menu size={18} />
+            </button>
+          )}
+          {user ? (
+            <UserMenu user={user} isAdmin={isAdmin} onSignOut={signOut} />
+          ) : (
+            <button className="lp-btn lp-btn-primary" onClick={() => setShowConsent(true)}>Sign in</button>
+          )}
         </div>
+      </header>
 
-        {!query && (
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-            {SORT_OPTIONS.map(opt => {
-              const active = sortMode === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  onClick={() => setSortMode(opt.id)}
-                  style={{
-                    padding: '6px 12px', borderRadius: 8, cursor: 'pointer',
-                    fontSize: 12, fontWeight: 600, letterSpacing: '0.02em',
-                    border: '1px solid',
-                    borderColor: active ? 'rgba(255,215,0,0.5)' : 'rgba(255,255,255,0.1)',
-                    background: active ? 'rgba(255,215,0,0.12)' : 'rgba(255,255,255,0.04)',
-                    color: active ? '#FFD700' : 'rgba(255,255,255,0.55)',
-                    transition: 'all 0.15s',
-                  }}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+      <div className="lp-shell">
+        <nav className="lp-sidebar" aria-label="Features">
+          <div className="lp-nav-group">
+            <Link className="lp-nav-item active" to="/" aria-current="page">
+              <LayoutGrid size={16} /> Trackers <span className="lp-nav-count">{gridList.length}</span>
+            </Link>
           </div>
-        )}
-
-        {!query && sortMode === 'featured' && favoriteConfigs.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase' }}>Favorites</span>
-            <div className="grid-small">
-              {favoriteConfigs.map(config => (
-                <div key={config.slug} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <EditorialArtistCard config={config} showPhoto={showPhotos} variant="small" isFavorite={isFavorite(config.slug)} onToggleFavorite={toggleFavorite} />
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {SHEET_URLS[config.slug] && <SheetButton href={SHEET_URLS[config.slug]} accent={config.accentColor} />}
-                    <ShareButton url={`${window.location.origin}/${config.slug}`} accent={config.accentColor} />
-                  </div>
-                </div>
+          {NAV_GROUPS.map(group => (
+            <div className="lp-nav-group" key={group.label}>
+              <div className="lp-nav-label">{group.label}</div>
+              {group.items.map(item => (
+                <a key={item.href} className="lp-nav-item" href={item.href}>
+                  <item.icon size={16} /> {item.label}
+                </a>
               ))}
             </div>
+          ))}
+          <div className="lp-sidebar-foot">
+            <a className="lp-nav-item" href="/download"><Download size={16} /> Get the app</a>
+            <Socials className="lp-socials" />
           </div>
-        )}
+        </nav>
 
-        {query ? (
-          <div className="grid-small">
-            {searchResults!.length === 0 ? (
-              <span style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '24px 0', fontSize: 13, color: 'rgba(255,255,255,0.35)' }}>No artists found</span>
-            ) : (
-              searchResults!.map(config => (
-                <div key={config.slug} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <EditorialArtistCard config={config} showPhoto={showPhotos} variant="small" isFavorite={isFavorite(config.slug)} onToggleFavorite={toggleFavorite} />
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {SHEET_URLS[config.slug] && <SheetButton href={SHEET_URLS[config.slug]} accent={config.accentColor} />}
-                    <ShareButton url={`${window.location.origin}/${config.slug}`} accent={config.accentColor} />
-                  </div>
+        <main className="lp-main">
+          <div className="lp-page">
+            {query ? (
+              <section className="lp-section">
+                <div className="lp-section-head">
+                  <h2>Results</h2>
+                  <span className="lp-section-sub">{searchResults!.length}</span>
                 </div>
-              ))
-            )}
-          </div>
-        ) : sortMode !== 'featured' ? (
-          <div className="grid-small">
-            {sortedList.map(config => (
-              <div key={config.slug} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <EditorialArtistCard config={config} showPhoto={showPhotos} variant="small" isFavorite={isFavorite(config.slug)} onToggleFavorite={toggleFavorite} />
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {SHEET_URLS[config.slug] && <SheetButton href={SHEET_URLS[config.slug]} accent={config.accentColor} />}
-                  <ShareButton url={`${window.location.origin}/${config.slug}`} accent={config.accentColor} />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <>
-            {/* Featured on the left, 2×2 grid of pinned cards on the right */}
-            <div className="grid-top">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <EditorialArtistCard config={featured} showPhoto={showPhotos} variant="featured" isFavorite={isFavorite(featured.slug)} onToggleFavorite={toggleFavorite} />
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {SHEET_URLS[featured.slug] && <SheetButton href={SHEET_URLS[featured.slug]} accent={featured.accentColor} />}
-                  <ShareButton url={`${window.location.origin}/${featured.slug}`} accent={featured.accentColor} />
-                </div>
-              </div>
-              <div className="grid-pinned">
-                {topRight.map(config => (
-                  <div key={config.slug} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <EditorialArtistCard config={config} showPhoto={showPhotos} variant="medium" isFavorite={isFavorite(config.slug)} onToggleFavorite={toggleFavorite} />
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      {SHEET_URLS[config.slug] && <SheetButton href={SHEET_URLS[config.slug]} accent={config.accentColor} />}
-                      <ShareButton url={`${window.location.origin}/${config.slug}`} accent={config.accentColor} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Row 2+: remaining artists in a 4-col grid, collapsible */}
-            <div className="grid-small">
-              {visibleSmall.map(item =>
-                item.type === 'artist' ? (
-                  <div key={item.config.slug} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <EditorialArtistCard config={item.config} showPhoto={showPhotos} variant="small" isFavorite={isFavorite(item.config.slug)} onToggleFavorite={toggleFavorite} />
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      {SHEET_URLS[item.config.slug] && <SheetButton href={SHEET_URLS[item.config.slug]} accent={item.config.accentColor} />}
-                      <ShareButton url={`${window.location.origin}/${item.config.slug}`} accent={item.config.accentColor} />
-                    </div>
-                  </div>
+                {searchResults!.length === 0 ? (
+                  <div className="lp-empty">No artists match “{searchQuery.trim()}”.</div>
                 ) : (
-                  <div key={item.logoAlt} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <ExternalSmallCard
-                      href={item.href}
-                      label={item.label}
-                      logoSrc={item.logoSrc}
-                      logoAlt={item.logoAlt}
-                      accent={item.accent}
-                      photoSrc={showPhotos ? item.photo : undefined}
-                    />
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <SheetButton href={item.href} accent={item.accent} />
-                      <ShareButton url={item.href} accent={item.accent} />
+                  <div className="lp-grid">{searchResults!.map(card)}</div>
+                )}
+              </section>
+            ) : (
+              <>
+                {featured && (
+                  <section className="lp-section">
+                    <FeaturedTracker config={featured} />
+                  </section>
+                )}
+
+                <section className="lp-section lp-quick-section">
+                  <div className="lp-quick">
+                    {QUICK_LINKS.map(item => (
+                      <a key={item.href} href={item.href}>
+                        <span className="lp-ic"><item.icon size={16} /></span>
+                        <span><div className="lp-t">{item.label}</div><div className="lp-d">{item.desc}</div></span>
+                      </a>
+                    ))}
+                  </div>
+                </section>
+
+                {favoriteConfigs.length > 0 && (
+                  <section className="lp-section">
+                    <div className="lp-section-head"><h2>Your favorites</h2></div>
+                    <div className="lp-grid">{favoriteConfigs.map(card)}</div>
+                  </section>
+                )}
+
+                <section className="lp-section">
+                  <div className="lp-section-head">
+                    <h2>All trackers</h2>
+                    <span className="lp-section-sub">{gridList.length}</span>
+                    <div className="lp-section-right">
+                      <div className="lp-sort" role="group" aria-label="Sort trackers">
+                        {SORT_OPTIONS.map(opt => (
+                          <button
+                            key={opt.id}
+                            className={sortMode === opt.id ? 'on' : ''}
+                            aria-pressed={sortMode === opt.id}
+                            title={opt.title}
+                            onClick={() => setSortMode(opt.id)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
-                )
-              )}
-            </div>
-
-            {hiddenCount > 0 && (
-              <button
-                onClick={() => setShowAll(v => !v)}
-                style={{
-                  alignSelf: 'center', padding: '10px 24px', borderRadius: 10,
-                  background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)',
-                  color: 'rgba(255,255,255,0.5)', fontSize: 13, fontWeight: 600,
-                  letterSpacing: '0.04em', cursor: 'pointer',
-                  transition: 'background 0.15s, color 0.15s, border-color 0.15s',
-                }}
-                onMouseEnter={e => { const b = e.currentTarget; b.style.background = 'rgba(255,255,255,0.08)'; b.style.color = '#fff'; b.style.borderColor = 'rgba(255,255,255,0.2)'; }}
-                onMouseLeave={e => { const b = e.currentTarget; b.style.background = 'rgba(255,255,255,0.04)'; b.style.color = 'rgba(255,255,255,0.5)'; b.style.borderColor = 'rgba(255,255,255,0.1)'; }}
-              >
-                {showAll ? 'Show less' : `Show ${hiddenCount} more trackers`}
-              </button>
+                  <div className="lp-grid">{sortedList.map(card)}</div>
+                </section>
+              </>
             )}
-          </>
-        )}
-      </main>
 
-      <div style={{ width: '100%', maxWidth: 900, marginTop: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
-        <BigLinkCard
-          href="/my-tracker"
-          accent="#C9A224"
-          badge="Custom"
-          titleMain="MY"
-          titleAccent="TRACKER"
-          subtitle="Link your own Google Sheet"
-          watermark="MTR"
-        />
-        <BigLinkCard
-          href="/community"
-          accent="#22C55E"
-          badge="New"
-          titleMain="BUILD A"
-          titleAccent="TRACKER"
-          subtitle="Create your own & browse community trackers"
-          watermark="CT"
-        />
-        <BigLinkCard
-          href="/yeditsgold"
-          accent="#FFD700"
-          badge="Edits"
-          titleMain="YEDITS"
-          titleAccent="GOLD"
-          subtitle="Browse fan edits"
-          watermark="YE"
-        />
-        <BigLinkCard
-          href="/playlists"
-          accent="#F43F5E"
-          badge="Music"
-          titleMain="YOUR"
-          titleAccent="PLAYLISTS"
-          subtitle="Favorites & custom playlists from every tracker"
-          watermark="PL"
-        />
-        <BigLinkCard
-          href="/tierlist"
-          accent="#FF5C8A"
-          badge="Rank"
-          titleMain="TIER"
-          titleAccent="LIST"
-          subtitle="Rank songs from any artist"
-          watermark="TL"
-        />
-        <BigLinkCard
-          href="/rooms"
-          accent="#22C55E"
-          badge="Live"
-          titleMain="LISTENING"
-          titleAccent="ROOMS"
-          subtitle="Listen together with a shared queue & chat"
-          watermark="LR"
-        />
-        <BigLinkCard
-          href="/changes"
-          accent="#F5C518"
-          badge="New"
-          titleMain="TRACKER"
-          titleAccent="CHANGELOG"
-          subtitle="Every new song & link, with alerts"
-          watermark="CL"
-        />
-        <BigLinkCard
-          href="/producers"
-          accent="#F59E0B"
-          badge="New"
-          titleMain="PRODUCERS"
-          titleAccent="& FEATURES"
-          subtitle="Every song, beat and verse, across every artist"
-          watermark="PR"
-        />
-        <BigLinkCard
-          href="/archive"
-          accent="#22D3EE"
-          badge="New"
-          titleMain="TRACKER"
-          titleAccent="ARCHIVE"
-          subtitle="Every tracker copy, the Leaktionary, templates & more"
-          watermark="TA"
-        />
-        <BigLinkCard
-          href="/foryou"
-          accent="#7C5CFF"
-          badge="New"
-          titleMain="FOR"
-          titleAccent="YOU"
-          subtitle="A feed picked from what you play"
-          watermark="FY"
-        />
-        <BigLinkCard
-          href="/listening"
-          accent="#7C5CFF"
-          badge="Stats"
-          titleMain="YOUR"
-          titleAccent="LISTENING"
-          subtitle="See your play stats"
-          watermark="ST"
-        />
-        <BigLinkCard
-          href="/download"
-          accent="#4F9DFF"
-          badge="App"
-          titleMain="DOWNLOAD"
-          titleAccent="APP"
-          subtitle="Desktop & mobile apps"
-          watermark="APP"
-        />
+            <footer className="lp-footer">
+              <span>© 2026 UNVAULTED</span>
+              <a href="/terms">Terms</a>
+              <a href="/privacy">Privacy</a>
+              <a href="/download">Get the app</a>
+              {SOCIALS.map(s => <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer">{s.label}</a>)}
+            </footer>
+          </div>
+        </main>
       </div>
 
-      <div style={{ width: '100%', maxWidth: 900, marginTop: 24, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <button onClick={() => setSocialOpen(true)}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', cursor: 'pointer' }}>
-          Community
-        </button>
-        {socialOpen && (
-          <div onClick={() => setSocialOpen(false)}
-            style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(6px)' }}>
-            <div onClick={e => e.stopPropagation()}
-              style={{ position: 'relative', background: 'rgba(18,18,20,0.97)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, width: 280 }}>
-              <button onClick={() => setSocialOpen(false)}
-                style={{ position: 'absolute', top: 10, right: 10, background: 'none', border: 'none', color: 'rgba(255,255,255,0.4)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}>✕</button>
-              <p style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', margin: 0 }}>Community</p>
-              <a href="https://discord.gg/GE5bMkTcV5" target="_blank" rel="noopener noreferrer"
-                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, background: 'rgba(88,101,242,0.15)', border: '1px solid rgba(88,101,242,0.25)', color: '#5865F2', textDecoration: 'none', fontSize: 14, fontWeight: 600 }}>
-                <SiDiscord style={{ width: 18, height: 18 }} /> Discord
-              </a>
-              <a href="https://www.reddit.com/r/unvaulted/" target="_blank" rel="noopener noreferrer"
-                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, background: 'rgba(255,69,0,0.15)', border: '1px solid rgba(255,69,0,0.25)', color: '#FF4500', textDecoration: 'none', fontSize: 14, fontWeight: 600 }}>
-                <SiReddit style={{ width: 18, height: 18 }} /> Reddit
-              </a>
-              <a href="https://www.tiktok.com/@vault.gold" target="_blank" rel="noopener noreferrer"
-                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', textDecoration: 'none', fontSize: 14, fontWeight: 600 }}>
-                <SiTiktok style={{ width: 18, height: 18 }} /> TikTok
-              </a>
-              <a href="https://x.com/unvaultedcc" target="_blank" rel="noopener noreferrer"
-                style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 12, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.12)', color: '#fff', textDecoration: 'none', fontSize: 14, fontWeight: 600 }}>
-                <SiX style={{ width: 18, height: 18 }} /> X (Twitter)
-              </a>
-            </div>
-          </div>
-        )}
-        {user ? (
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <AlertsBell />
-            <a
-              href={`/u/${encodeURIComponent(user.username)}`}
-              title="View your public profile"
-              style={{ fontSize: 13, color: 'rgba(255,255,255,0.7)', fontWeight: 600, textDecoration: 'none', padding: '10px 4px' }}
-            >
-              {user.username}
-            </a>
-            {isAdmin && (
-              <a
-                href="/admin"
-                style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 16px', borderRadius: 10, background: 'rgba(96,165,250,0.12)', border: '1px solid rgba(96,165,250,0.3)', color: '#60a5fa', fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', textDecoration: 'none' }}
-              >
-                <ShieldCheck size={14} /> Admin
-              </a>
-            )}
-            <button
-              onClick={signOut}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderRadius: 10, background: 'rgba(201,162,36,0.12)', border: '1px solid rgba(201,162,36,0.3)', color: '#C9A224', fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', cursor: 'pointer' }}
-            >
-              Sign Out
-            </button>
-          </div>
-        ) : (
-          <button
-            onClick={() => setShowConsent(true)}
-            style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderRadius: 10, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.15)', color: '#fff', fontSize: 13, fontWeight: 600, letterSpacing: '0.04em', cursor: 'pointer' }}
-          >
-            <LogIn size={14} /> Sign In
-          </button>
-        )}
-      </div>
+      <nav className="lp-tabbar" aria-label="Main">
+        <Link className="active" to="/" aria-current="page"><LayoutGrid size={20} />Trackers</Link>
+        <a href={NAV.foryou.href}><Radio size={20} />For you</a>
+        <a href={NAV.playlists.href}><ListMusic size={20} />Playlists</a>
+        <a href={NAV.changelog.href}><History size={20} />Changes</a>
+        <button onClick={() => setShowMore(true)} aria-label="All features"><Menu size={20} />More</button>
+      </nav>
 
-      <footer style={{ marginTop: 48, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-        <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.2)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-          © 2026 UNVAULTED
-        </span>
-      </footer>
-
-      <style>{`
-        .grid-top {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-          gap: 8px;
-        }
-        .grid-pinned {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-          gap: 8px;
-        }
-        .grid-small {
-          display: grid;
-          grid-template-columns: repeat(4, minmax(0, 1fr));
-          gap: 8px;
-        }
-        @media (max-width: 600px) {
-          .grid-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-          .grid-top > *:first-child { grid-column: 1 / -1; }
-          .grid-top > *:last-child { grid-column: 1 / -1; }
-          .grid-small { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        }
-        /* Unlayered, so it beats Tailwind utilities; keep it off the global
-           player (portaled into <body>), or its padding collapses on mobile. */
-        *:not([data-global-player], [data-global-player] *) { box-sizing: border-box; margin: 0; padding: 0; }
-      `}</style>
     </div>
-    </>
   );
 }
