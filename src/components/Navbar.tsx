@@ -12,7 +12,7 @@ import { activeConfig } from '../artists/activeConfig';
 import { GlobalSearchPanel, GlobalSearchResult } from './GlobalSearchPanel';
 import { hasSocials } from '../socialsData';
 
-export type Category = `member-${string}` | 'music' | 'art' | 'recent' | 'recent-production' | 'stems' | 'misc' | 'fakes' | 'albumcopies' | 'groupbuys' | 'related' | 'settings' | 'history' | 'tracklists' | 'released' | 'comps' | 'videos' | 'playlists' | 'subalbums' | 'concerts' | 'production' | 'contributor' | 'individual' | 'individualtracklists' | 'socials' | 'clothing' | 'socialmedia' | 'remixes';
+export type Category = `member-${string}` | 'music' | 'art' | 'recent' | 'recent-production' | 'stems' | 'misc' | 'fakes' | 'albumcopies' | 'groupbuys' | 'related' | 'settings' | 'history' | 'tracklists' | 'released' | 'comps' | 'videos' | 'playlists' | 'subalbums' | 'concerts' | 'production' | 'contributor' | 'individual' | 'individualtracklists' | 'socials' | 'clothing' | 'socialmedia' | 'remixes' | 'samples';
 
 const DATA_DRIVEN_TABS = new Set(['art', 'stems', 'misc', 'fakes', 'albumcopies', 'groupbuys', 'videos', 'tracklists', 'subalbums', 'individualtracklists']);
 
@@ -40,6 +40,7 @@ const NAV_CATEGORIES: { key: Category; label: string }[] = [
   { key: 'music', label: 'Music' },
   { key: 'art', label: 'Art' },
   { key: 'stems', label: 'Stems' },
+  { key: 'samples', label: 'Samples' },
   { key: 'misc', label: 'Misc' },
   { key: 'fakes', label: 'Fakes / Edits' },
   { key: 'albumcopies', label: 'Album Copies' },
@@ -127,6 +128,7 @@ export function Navbar({ searchQuery, setSearchQuery, filters, setFilters, onHom
     if (key === 'clothing' && !activeConfig.hasClothingTab) return false;
     if (key === 'socialmedia' && !activeConfig.hasSocialMediaTab) return false;
     if (key === 'remixes' && !activeConfig.hasRemixesTab) return false;
+    if (key === 'samples' && !activeConfig.hasSamplesTab) return false;
     if (DATA_DRIVEN_TABS.has(key) && fetchedTabs?.has(key) && !tabsWithData?.has(key)) return false;
     return true;
   }).flatMap(cat => cat.key === 'music' && (activeConfig.musicLabel || activeConfig.memberTabs?.length)

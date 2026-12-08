@@ -14,6 +14,7 @@ const SHEET_ID = '1zKk5p9lDA40p0EXrvtfNTyUzUTVUW1kCpqy7BF0WyWo';
 export const promogoldConfig: ArtistConfig = {
   ...yegoldConfig,
   slug: 'promogold',
+  hasSamplesTab: true,
   hidden: true,
   searchAliases: ['unvaulted promo'],
   SITE_NAME: 'Unvaulted Promotional Kanye Tracker',

@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const shadygoldConfig: ArtistConfig = {
   slug: 'shadygold',
+  hasSamplesTab: true,
   hasRemixesTab: true,
   hasGroupbuysTab: true,
   SITE_NAME: 'SHADYGOLD',

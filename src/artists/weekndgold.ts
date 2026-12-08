@@ -6,6 +6,7 @@ import type { ArtistConfig } from './types';
 // name is a key in ALBUM_RELEASE_DATES.
 export const weekndgoldConfig: ArtistConfig = {
   slug: 'weekndgold',
+  hasSamplesTab: true,
   SITE_NAME: 'WEEKNDGOLD',
   SITE_DESCRIPTION: 'The Best The Weeknd Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/weekndgold/',

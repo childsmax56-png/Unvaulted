@@ -12,6 +12,7 @@ const SHEET_ID = '1JcJOHsNdCo7rBS6dbOUbBGjeq_CS8x0FqdW9_cnTozs';
 export const yecomgoldConfig: ArtistConfig = {
   ...yelolgoldConfig,
   slug: 'yecomgold',
+  hasSamplesTab: true,
   hasRemixesTab: true,
   // Off the landing grid/search — reachable via yegold's alt-tracker picker
   // or directly at /yecomgold/.

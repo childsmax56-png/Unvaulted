@@ -234,6 +234,7 @@ import { SocialsView } from './components/SocialsView';
 import { ClothingView } from './components/ClothingView';
 import { SocialMediaView } from './components/SocialMediaView';
 import { RemixesView } from './components/RemixesView';
+import { SamplesView } from './components/SamplesView';
 import { ReleasedView, ReleasedEntry } from './components/ReleasedView';
 import { VideosView, VideoRawEntry } from './components/VideosView';
 import { SubAlbumsView, SubAlbumEntry } from './components/SubAlbumsView';
@@ -367,6 +368,7 @@ export default function App() {
     if (path.startsWith('/clothing')) return 'clothing';
     if (path.startsWith('/socialmedia')) return 'socialmedia';
     if (path.startsWith('/remixes')) return 'remixes';
+    if (path.startsWith('/samples')) return 'samples';
     return 'music';
   });
 
@@ -1342,6 +1344,8 @@ export default function App() {
           setActiveCategory('socialmedia');
         } else if (path.startsWith('/remixes')) {
           setActiveCategory('remixes');
+        } else if (path.startsWith('/samples')) {
+          setActiveCategory('samples');
         } else if (path.startsWith('/subalbums')) {
           setActiveCategory('subalbums');
         } else if (path.startsWith('/related/')) {
@@ -1850,6 +1854,10 @@ export default function App() {
       if (!currentPath.startsWith('/remixes')) {
         window.history.pushState({ category: 'remixes' }, '', absPath('/remixes'));
       }
+    } else if (activeCategory === 'samples') {
+      if (!currentPath.startsWith('/samples')) {
+        window.history.pushState({ category: 'samples' }, '', absPath('/samples'));
+      }
     } else if (activeCategory === 'subalbums') {
       if (!currentPath.startsWith('/subalbums')) {
         window.history.pushState({ category: 'subalbums' }, '', absPath('/subalbums'));
@@ -1967,6 +1975,8 @@ export default function App() {
         setActiveCategory('socialmedia');
       } else if (path.startsWith('/remixes')) {
         setActiveCategory('remixes');
+      } else if (path.startsWith('/samples')) {
+        setActiveCategory('samples');
       } else if (path.startsWith('/subalbums')) {
         setActiveCategory('subalbums');
       } else if (path.startsWith('/concerts')) {
@@ -3648,6 +3658,18 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
               ) : activeCategory === 'remixes' ? (
                 <RemixesView
                   key="remixes"
+                  searchQuery={searchQuery}
+                  filters={filters}
+                  eras={erasArray}
+                  onPlaySong={handlePlaySong}
+                  currentSong={currentSong}
+                  isPlaying={isPlaying}
+                  favoriteKeys={favoriteKeys}
+                  toggleFavorite={toggleFavorite}
+                />
+              ) : activeCategory === 'samples' ? (
+                <SamplesView
+                  key="samples"
                   searchQuery={searchQuery}
                   filters={filters}
                   eras={erasArray}

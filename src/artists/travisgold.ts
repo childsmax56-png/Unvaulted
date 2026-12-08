@@ -14,6 +14,7 @@ const COVERS = cactigoldConfig.CUSTOM_IMAGES;
 
 export const travisgoldConfig: ArtistConfig = {
   slug: 'travisgold',
+  hasSamplesTab: true,
   SITE_NAME: 'Travis Scott Tracker',
   SITE_DESCRIPTION: 'The Travis Scott tracker',
   SITE_URL: 'https://unvaulted.cc/travisgold/',

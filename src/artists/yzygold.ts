@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const yzygoldConfig: ArtistConfig = {
   slug: 'yzygold',
+  hasSamplesTab: true,
   hasRemixesTab: true,
   // Demoted to an alternate ("Suzy") now that yegold (yetracker.net) is the
   // default Ye tracker — still fully functional at /yzygold/, just off the

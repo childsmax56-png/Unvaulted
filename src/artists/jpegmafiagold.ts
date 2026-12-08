@@ -6,6 +6,7 @@ import type { ArtistConfig } from './types';
 // name is a key in ALBUM_RELEASE_DATES.
 export const jpegmafiagoldConfig: ArtistConfig = {
   slug: 'jpegmafiagold',
+  hasSamplesTab: true,
   SITE_NAME: 'JPEGMAFIAGOLD',
   SITE_DESCRIPTION: 'The Best JPEGMAFIA Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/jpegmafiagold/',
