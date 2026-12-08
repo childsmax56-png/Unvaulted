@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const aapgoldConfig: ArtistConfig = {
   slug: 'aapgold',
+  hasSamplesTab: true,
   hasRemixesTab: true,
   hasGroupbuysTab: true,
   hasAlbumCopiesTab: true,

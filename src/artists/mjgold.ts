@@ -2,6 +2,7 @@ import type { ArtistConfig } from './types';
 
 export const mjgoldConfig: ArtistConfig = {
   slug: 'mjgold',
+  hasSamplesTab: true,
   SITE_NAME: 'MJGOLD',
   SITE_DESCRIPTION: 'The Best Michael Jackson Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/mjgold/',

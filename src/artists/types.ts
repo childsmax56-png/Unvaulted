@@ -102,6 +102,7 @@ export interface ArtistConfig {
   // ALBUM_RELEASE_DATES, which also seeds (empty) eras into the main grid.
   MEMBER_RELEASE_DATES?: Record<string, string>;
   hasClothingTab?: boolean; // set true to enable the Clothing tab (live from the sheet, see functions/api/[artist]/_liveCollections.ts)
+  hasSamplesTab?: boolean; // set true to enable the Samples tab (live from the sheet, see functions/api/[artist]/_liveSamples.ts)
   hasRemixesTab?: boolean; // set true to enable the Remixes tab (live from the sheet, see functions/api/[artist]/_liveRemixes.ts)
   hasSocialMediaTab?: boolean; // set true to enable the Social Media Posts & Channels tab (live from the sheet, see _liveCollections.ts)
   hasIndividualTracklistsTab?: boolean; // set true to enable a Tracklists-style tab for the Individual Projects catalog, sourced from the 'individual-tracklists' sheet tab

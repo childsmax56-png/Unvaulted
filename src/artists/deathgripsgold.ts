@@ -6,6 +6,7 @@ import type { ArtistConfig } from './types';
 // name is a key in ALBUM_RELEASE_DATES.
 export const deathgripsgoldConfig: ArtistConfig = {
   slug: 'deathgripsgold',
+  hasSamplesTab: true,
   SITE_NAME: 'DEATHGRIPSGOLD',
   SITE_DESCRIPTION: 'The Best Death Grips Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/deathgripsgold/',
