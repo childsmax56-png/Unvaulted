@@ -2,6 +2,9 @@ import type { ArtistConfig } from './types';
 
 export const pushagoldConfig: ArtistConfig = {
   slug: 'pushagold',
+  alternateTrackers: [
+    { slug: 'clipsegold', label: 'iaon' },
+  ],
   hasAlbumCopiesTab: true,
   SITE_NAME: 'PUSHAGOLD',
   SITE_DESCRIPTION: 'The Best Clipse / Pusha T Tracker In The World!',

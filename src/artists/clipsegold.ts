@@ -6,6 +6,13 @@ import type { ArtistConfig } from './types';
 // name is a key in ALBUM_RELEASE_DATES.
 export const clipsegoldConfig: ArtistConfig = {
   slug: 'clipsegold',
+  // Alternate to pushagold (the main Pusha T / Clipse tracker) — still fully
+  // functional at /clipsegold/, just off the landing grid/search. Reachable via
+  // the alt-tracker picker on pushagold's card.
+  hidden: true,
+  alternateTrackers: [
+    { slug: 'pushagold', label: 'Main' },
+  ],
   SITE_NAME: 'CLIPSEGOLD',
   SITE_DESCRIPTION: 'The Best Clipse Tracker In The World!',
   SITE_URL: 'https://unvaulted.cc/clipsegold/',
