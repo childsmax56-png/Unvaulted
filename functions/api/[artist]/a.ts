@@ -5,7 +5,18 @@ import { mapEraName, parseEraHeaderName } from './_eraNames';
 import { classifySuberaRows } from '../../../src/suberas';
 
 // Extract the URL from a Google Sheets HYPERLINK formula: =HYPERLINK("url","text") → url
+// Pillowcase file ids are 32 hex chars. uzigold's sheet had a find/replace
+// turn "1ce" into "Ice" inside some ids, which 404s — put the digit back.
+function repairPillowsId(url: string): string {
+  return url.replace(/((?:pillows|pillowcase)\.su\/f\/)([0-9a-fA-FI]{32})(?![0-9a-zA-Z])/, (_m, pre: string, id: string) =>
+    pre + id.replace(/I/g, '1'));
+}
+
 function extractHyperlinkUrl(cell: string): string {
+  return repairPillowsId(extractRawUrl(cell));
+}
+
+function extractRawUrl(cell: string): string {
   const m = cell.match(/^=HYPERLINK\("([^"]+)"/i);
   if (m) return m[1];
   // Some sheets (e.g. daftpunkgold) prefix a real source link with stray text like
