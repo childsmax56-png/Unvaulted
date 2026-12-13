@@ -15,23 +15,43 @@ import { fetchEraMeta, type EraMeta } from './player/sheetCovers';
 // shares its objects with ARTIST_REGISTRY, which other pages read.
 
 type ErasMap = Record<string, {
-  name: string; fileInfo?: string[]; description?: string; image?: string; data?: Record<string, unknown[]>;
+  name: string; fileInfo?: string[]; description?: string; image?: string; aliases?: string[]; data?: Record<string, unknown[]>;
 }>;
 
-// Only auto-register eras that look like real sheet eras: a header row with a
-// file-counts block ("12 OG File(s)", "40 Full", ...), a title-like name (not a
-// footer sentence or a ⭐-tagged song row a.ts picked up), and at least one song.
+type SheetSong = { url?: string; track_length?: string; available_length?: string; quality?: string };
+
+// Only auto-register eras that look like real sheet eras: a title-like name (not
+// a footer sentence or a ⭐-tagged song row a.ts picked up) and either a header
+// row with a file-counts block ("12 OG File(s)", "40 Full", ...) and at least one
+// song, or — for eras the sheet lists with no header row (kdotgold "2 Pimp A
+// Caterpillar") — at least 3 songs with real data (a link, length or quality).
 // Header-name variants of a configured era (songs filed under the config's
 // spelling) come through with no songs and are skipped.
 function isRealSheetEra(era: ErasMap[string]): boolean {
-  const counts = (era.fileInfo ?? []).filter(l => /^\d+\s+\S/.test(l)).length;
-  if (counts < 2) return false;
   const name = era.name.trim();
   if (!name || name.length > 80 || /[.!?]$/.test(name) || /^[^\p{L}\p{N}(["'$]/u.test(name)) return false;
-  return Object.values(era.data ?? {}).some(list => Array.isArray(list) && list.length > 0);
+  const songs = Object.values(era.data ?? {}).flatMap(list => (Array.isArray(list) ? list : [])) as SheetSong[];
+  const counts = (era.fileInfo ?? []).filter(l => /^\d+\s+\S/.test(l)).length;
+  if (counts >= 2) return songs.length > 0;
+  const real = songs.filter(s => s.url || s.track_length?.trim() || s.available_length?.trim() || s.quality?.trim());
+  return real.length >= 3;
 }
 
-const normKey = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+export const normKey = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+
+// The configured name for a live era key: an ERA_MAPPINGS rename, else the config
+// era it matches up to case/punctuation (the sheet retitled "Hardstone Psycho" to
+// "HARDSTONE PSYCHO"), else the key itself. Matching the config keeps its cover,
+// release date, description and order, and the era's links/favorites.
+export function configuredEraName(key: string): string {
+  const mappings = activeConfig.ERA_MAPPINGS ?? {};
+  const mapKey = Object.keys(mappings).find(k => k.toLowerCase() === key.toLowerCase());
+  if (mapKey) return mappings[mapKey];
+  const dates = activeConfig.ALBUM_RELEASE_DATES ?? {};
+  if (key in dates) return key;
+  const nk = normKey(key);
+  return Object.keys(dates).find(n => normKey(n) === nk) ?? key;
+}
 
 export function applyLiveEras(eras: ErasMap | undefined): void {
   if (!eras) return;
@@ -86,6 +106,11 @@ export async function loadLiveEraArtwork(slug: string, eras: ErasMap | undefined
 
   const mappings = activeConfig.ERA_MAPPINGS ?? {};
   const byNorm = new Map(Object.keys(eras).map(n => [normKey(n), n]));
+  // a.ts keeps the sheet's header title as an alias when it merged a header into
+  // a differently-named song era; era-meta keys covers by that header title.
+  for (const [n, e] of Object.entries(eras)) {
+    for (const a of e.aliases ?? []) if (!byNorm.has(normKey(a))) byNorm.set(normKey(a), n);
+  }
   const resolve = (raw: string): string | undefined => {
     if (eras[raw]) return raw;
     const mapKey = Object.keys(mappings).find(k => k.toLowerCase() === raw.toLowerCase());

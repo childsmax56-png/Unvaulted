@@ -19,7 +19,7 @@ import { handleShareSilent } from './components/EraDetail';
 import { TrackerData, Era, Song, SearchFilters } from './types';
 import { ContributorContext } from './ContributorContext';
 import { ContributorView } from './components/ContributorView';
-import { applyLiveEras, loadLiveEraArtwork } from './liveEraMeta';
+import { applyLiveEras, loadLiveEraArtwork, configuredEraName } from './liveEraMeta';
 import { matchesFilters, createSlug, getSongSlug, getCleanSongNameWithTags, isSongNotAvailable, looksLikeRealLink, isChallengeGatedAudioHost, formatTextForNotification, CUSTOM_IMAGES, HIDDEN_ALBUMS, ALBUM_RELEASE_DATES, ERA_DISCLAIMERS, getArtistName, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, handleDownloadFile, pixeldrainProxyBase } from './utils';
 import { isLastfmLoggedIn, saveLastfmSession, clearLastfmSession, scrobbleTrack, updateNowPlaying, cleanTrackName, parseArtistFromSong, cleanAlbumName, applyLastfmArtistOverride } from './lastfm';
 import { logListen, isListeningLoggedIn } from './listening';
@@ -1032,7 +1032,11 @@ export default function App() {
           const rebuilt: Record<string, any> = {};
           Object.keys(json[category]).forEach(key => {
             const matchedMapKey = Object.keys(ERA_MAPPINGS).find(k => k.toLowerCase() === key.toLowerCase());
-            const mappedKey = matchedMapKey ? ERA_MAPPINGS[matchedMapKey] : key;
+            // Eras also match their configured name up to case/punctuation, so a
+            // sheet retitling "Hardstone Psycho" → "HARDSTONE PSYCHO" doesn't hide it.
+            const mappedKey = category === 'eras'
+              ? configuredEraName(key)
+              : (matchedMapKey ? ERA_MAPPINGS[matchedMapKey] : key);
             const isRename = mappedKey !== key;
             const value = json[category][key];
 

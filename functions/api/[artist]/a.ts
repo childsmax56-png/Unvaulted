@@ -308,6 +308,65 @@ const ARTIST_ERA_ORDERS: Record<string, string[]> = {
   ],
 };
 
+// Order eras by a fixed list, then slot each era the list doesn't name in right
+// after the era it follows in the sheet (so a newly added era lands in place
+// instead of at the end or being dropped).
+function applyEraOrder(eras: Record<string, any>, order: string[]): Record<string, any> {
+  const names = order.filter(n => eras[n]);
+  const sheetOrder = Object.keys(eras);
+  sheetOrder.forEach((name, i) => {
+    if (names.includes(name)) return;
+    const prev = sheetOrder.slice(0, i).reverse().find(n => names.includes(n));
+    names.splice(prev ? names.indexOf(prev) + 1 : names.length, 0, name);
+  });
+  return Object.fromEntries(names.map(n => [n, eras[n]]));
+}
+
+// Words that say little about which era a name refers to.
+const ERA_STOPWORDS = new Set(['the', 'and', 'with', 'collaboration', 'collaborations', 'feat', 'prod', 'exec', 'album', 'tape', 'vol']);
+const eraWords = (s: string): Set<string> => new Set(
+  s.toLowerCase().normalize('NFKD').split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !ERA_STOPWORDS.has(w)),
+);
+
+// Some sheets title an era's header row differently from the Era column of its
+// song rows (dregold header "Thanks To My Patients For Your Patience [V5]" over
+// rows tagged "Thanks To My Patients For Your Patience"; wolfgold "Ill TV Cab
+// Thief" over "III TV Cab Thief"). Without this the header becomes an empty era
+// and the songs an era with no header (no file counts, description or cover),
+// which the client hides. When a header has no songs of its own and exactly one
+// song era fills its block, and the two names share a word (with the header's
+// alt titles), merge them: the song-row name stays the era's name — the bundled
+// configs, links and favorites key on it — and the header's name is kept in
+// `aliases` so its live cover still matches (era-meta keys covers by header name).
+function mergeHeaderBlocks(eras: Record<string, any>, songBlocks: Map<string, Map<string, number>>): void {
+  const songCount = (e: any): number => (Object.values(e.data ?? {}) as unknown[]).reduce<number>((n, l) => n + (Array.isArray(l) ? l.length : 0), 0);
+  const renames = new Map<string, string>(); // header name → song era name
+  for (const [header, h] of Object.entries(eras)) {
+    if (!h.fileInfo || songCount(h) > 0) continue;
+    const fillers = [...songBlocks.entries()]
+      .filter(([era, blocks]) => era !== header && eras[era] && !eras[era].fileInfo && blocks.size === 1 && blocks.has(header))
+      .map(([era]) => era);
+    if (fillers.length !== 1) continue;
+    const songEra = fillers[0];
+    const headerWords = eraWords(`${header} ${h.extra ?? ''}`);
+    if (![...eraWords(songEra)].some(w => headerWords.has(w))) continue;
+    const s = eras[songEra];
+    eras[songEra] = { ...h, ...s, name: songEra, extra: h.extra, image: h.image, timeline: h.timeline, description: h.description, fileInfo: h.fileInfo, aliases: [header] };
+    renames.set(header, songEra);
+  }
+  if (!renames.size) return;
+  // Rebuild in sheet order: the merged era takes the header's position.
+  const rebuilt: Record<string, any> = {};
+  const moved = new Set(renames.values());
+  for (const name of Object.keys(eras)) {
+    const target = renames.get(name);
+    if (target) rebuilt[target] = eras[target];
+    else if (!moved.has(name)) rebuilt[name] = eras[name];
+  }
+  for (const k of Object.keys(eras)) delete eras[k];
+  Object.assign(eras, rebuilt);
+}
+
 export const onRequestGet: PagesFunction = async (context) => {
   try {
     const url = new URL(context.request.url);
@@ -441,6 +500,10 @@ export const onRequestGet: PagesFunction = async (context) => {
     // Subera banners (blank Era, section title in Name) that split an era into parts.
     const { suberas } = classifySuberaRows(rows, { nameKey: NAME_KEY, notesKey: NOTES_KEY, mapEra: mapEraName });
 
+    // Which era header each song era's rows sit under (see mergeHeaderBlocks).
+    const songBlocks = new Map<string, Map<string, number>>();
+    let currentHeader = '';
+
     // Second pass: build eras and songs, ignoring anything outside known eras.
     for (const [rowIdx, row] of rows.entries()) {
       const eraField = collapseSpaces(row['Era'] ?? '');
@@ -451,6 +514,7 @@ export const onRequestGet: PagesFunction = async (context) => {
         const { name: rawName, extra } = parseSongName(collapseSpaces(nameField));
         if (!rawName || !validEraNames.has(rawName)) continue;
         const eraName = mapEraName(rawName);
+        currentHeader = eraName;
 
         // Era description: sheets put a paragraph about the era in a wide merged
         // cell on the header row (yzygold: under Leak Date..Link(s)). Take the
@@ -490,6 +554,11 @@ export const onRequestGet: PagesFunction = async (context) => {
 
         const { name, extra } = parseSongName(nameField);
         if (!name) continue;
+        if (currentHeader) {
+          const blocks = songBlocks.get(eraName) ?? new Map<string, number>();
+          blocks.set(currentHeader, (blocks.get(currentHeader) ?? 0) + 1);
+          songBlocks.set(eraName, blocks);
+        }
         const links = (row[LINKS_KEY] ?? '').split('\n').map((l: string) => extractHyperlinkUrl(l.trim())).filter(Boolean);
 
         eras[eraName].data['Unreleased Tracks'].push({
@@ -520,6 +589,8 @@ export const onRequestGet: PagesFunction = async (context) => {
         delete eras[eraName];
       }
     }
+
+    mergeHeaderBlocks(eras, songBlocks);
 
     let orderedEras: Record<string, any>;
 
@@ -586,26 +657,14 @@ export const onRequestGet: PagesFunction = async (context) => {
         'Ongoing',
       ];
 
-      orderedEras = {};
-      for (const name of ERA_ORDER) {
-        if (eras[name]) orderedEras[name] = eras[name];
-      }
-      // Do NOT append extras for yzygold — ERA_ORDER is exhaustive and
-      // any unlisted rows are changelog/footer garbage from the sheet.
+      // Eras the sheet adds later ("Dreams Still Inspire") are kept, placed after the
+      // era they follow in the sheet. Footer junk is already removed above, and the
+      // client only shows eras with real songs.
+      orderedEras = applyEraOrder(eras, ERA_ORDER);
     } else if (ARTIST_ERA_ORDERS[artist]) {
-      // Apply artist-specific era ordering
-      const eraOrder = ARTIST_ERA_ORDERS[artist];
-      orderedEras = {};
-      for (const name of eraOrder) {
-        if (eras[name]) orderedEras[name] = eras[name];
-      }
-      // Append eras missing from the order list instead of dropping them — sheets add
-      // and rename eras (aapgold "TESTING [V3]", sosagold "4NEM"), and dropping them here
-      // hid their songs before the client's ERA_MAPPINGS could rename them. Footer junk
-      // is already removed above, and the client only shows configured eras.
-      for (const name of Object.keys(eras)) {
-        if (!orderedEras[name]) orderedEras[name] = eras[name];
-      }
+      // Artist-specific era ordering. Eras missing from the order list (the sheet added
+      // or renamed them: aapgold "TESTING [V3]", sosagold "4NEM") are kept, not dropped.
+      orderedEras = applyEraOrder(eras, ARTIST_ERA_ORDERS[artist]);
     } else {
       // For other artists, preserve CSV row order as-is.
       orderedEras = eras;
