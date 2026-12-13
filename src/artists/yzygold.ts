@@ -23,7 +23,6 @@ export const yzygoldConfig: ArtistConfig = {
   hasSubAlbumsTab: true,
   alternateTrackers: [
     { slug: 'yegold', label: 'Official' },
-    { slug: 'yelolgold', label: 'Lol' },
     { slug: 'yecomgold', label: 'yetracker.com' },
   ],
   accentColor: '#C9A224',

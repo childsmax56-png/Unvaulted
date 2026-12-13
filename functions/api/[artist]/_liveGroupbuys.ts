@@ -47,7 +47,6 @@ export const GROUPBUY_SHEETS: Record<string, [string, string, Kind]> = {
   xgold: ['1vMEIba05N8zD2iSh_knAkAMzyrm9rtreu1NJeyNZj0I', '314951790', 'generic'],
   yecomgold: ['1JcJOHsNdCo7rBS6dbOUbBGjeq_CS8x0FqdW9_cnTozs', '1022200924', 'ye'],
   yegold: ['1shKl9S-r5d1vgzYGSEyWflyyn0LS_AKJ7Ydjsczbb0Y', '1022200924', 'ye'],
-  yelolgold: ['1wQ0WC0U9q10fLWpy9CO8YR128eE8msGXqtZI8_cNyTA', '1022200924', 'ye'],
   yzygold: ['12nGHPPh5dVTfLuBLVQYzC3QgPxKfvp-jgCoNccvEasM', '1022200924', 'generic'],
 };
 

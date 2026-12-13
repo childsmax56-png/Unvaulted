@@ -30,7 +30,6 @@ export const yecomgoldConfig: ArtistConfig = {
   alternateTrackers: [
     { slug: 'yegold', label: 'Official' },
     { slug: 'yzygold', label: 'Suzy' },
-    { slug: 'yelolgold', label: 'Lol' },
   ],
 
   artistLabel: 'Ye (yetracker.com)',

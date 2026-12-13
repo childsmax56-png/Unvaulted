@@ -22,7 +22,6 @@ import { fetchSheetGrid, type GridCell, type GridRow } from './_sheetGrid';
 const REMIXES_SHEETS: Record<string, [string, string]> = {
   yegold: ['1shKl9S-r5d1vgzYGSEyWflyyn0LS_AKJ7Ydjsczbb0Y', '668545483'],
   yzygold: ['12nGHPPh5dVTfLuBLVQYzC3QgPxKfvp-jgCoNccvEasM', '666408894'],
-  yelolgold: ['1wQ0WC0U9q10fLWpy9CO8YR128eE8msGXqtZI8_cNyTA', '666408894'],
   yecomgold: ['1JcJOHsNdCo7rBS6dbOUbBGjeq_CS8x0FqdW9_cnTozs', '666408894'],
   vampgold: ['1Irtfvymu26CShYowLMMfD-rM0o9CJqE6-BBSlYsAaF4', '575290721'],
   wolfgold: ['https://tylertracker.net', '1304908640'],

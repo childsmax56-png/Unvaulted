@@ -31,7 +31,6 @@ const SAMPLES_SHEETS: Record<string, [string, string]> = {
   xgold: ['1vMEIba05N8zD2iSh_knAkAMzyrm9rtreu1NJeyNZj0I', '1078286607'],
   yecomgold: ['1JcJOHsNdCo7rBS6dbOUbBGjeq_CS8x0FqdW9_cnTozs', '1376607569'],
   yegold: ['1shKl9S-r5d1vgzYGSEyWflyyn0LS_AKJ7Ydjsczbb0Y', '1376607569'],
-  yelolgold: ['1wQ0WC0U9q10fLWpy9CO8YR128eE8msGXqtZI8_cNyTA', '1376607569'],
   yzygold: ['12nGHPPh5dVTfLuBLVQYzC3QgPxKfvp-jgCoNccvEasM', '1376607569'],
 };
 
@@ -169,11 +168,13 @@ export function buildSamples(grid: GridRow[]): SamplesData {
 
   // The htmlview leaves out cells covered by a merged (rowspan) Era / Name cell
   // above, so those rows start at column 0 (aapgold's extra-sample rows). Line
-  // a short row back up with the header's right edge.
-  const width = Math.max(...[...grid[start - 1].cells.keys()]) + 1;
+  // a short row back up with the header's right edge. Width counts every <td>,
+  // blank ones too — a row that merely ends in empty cells isn't short.
+  const widthOf = (r: GridRow) => r.width ?? Math.max(-1, ...r.cells.keys()) + 1;
+  const width = widthOf(grid[start - 1]);
   const rows = grid.slice(start).map(r => {
-    const rowWidth = Math.max(-1, ...r.cells.keys()) + 1;
-    const shift = rowWidth > 0 ? width - rowWidth : 0;
+    const rowWidth = widthOf(r);
+    const shift = r.cells.size && rowWidth > 0 ? width - rowWidth : 0;
     if (shift <= 0) return r;
     return { n: r.n, cells: new Map([...r.cells].map(([c, v]) => [c + shift, v])) };
   });

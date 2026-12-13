@@ -33,6 +33,10 @@ export interface GridRow {
   n: number;
   // 0-based column → cell. Columns account for colspan.
   cells: Map<number, GridCell>;
+  // Columns the row's <td>s actually span, blank ones included (`cells` keeps
+  // only non-empty cells). Less than the header's width when a merged
+  // (rowspan) cell above covers some of the row's columns.
+  width?: number;
 }
 
 export const decodeEntities = (s: string): string => s
@@ -134,7 +138,7 @@ export function parseSheetGrid(html: string): GridRow[] {
       }
       col += span;
     }
-    rows.push({ n: +id[1], cells });
+    rows.push({ n: +id[1], cells, width: col });
   }
   return rows;
 }
