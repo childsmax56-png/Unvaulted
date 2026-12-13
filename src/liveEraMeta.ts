@@ -68,7 +68,9 @@ export function applyLiveEras(eras: ErasMap | undefined): void {
     // name as the config name did.
     const back = new Map([...rename].map(([c, s]) => [s, c]));
     const orig = ((cfg.getArtistName as any).__orig ?? cfg.getArtistName) as (n: string | undefined) => string;
-    const wrapped = (n: string | undefined) => orig(n !== undefined ? back.get(n) ?? n : n);
+    // Call with the config as `this`: some configs' getArtistName reads
+    // this.ALBUM_RELEASE_DATES, and a bare call would leave `this` undefined.
+    const wrapped = (n: string | undefined) => orig.call(cfg, n !== undefined ? back.get(n) ?? n : n);
     (wrapped as any).__orig = orig;
     cfg.getArtistName = wrapped;
   }

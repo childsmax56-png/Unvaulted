@@ -35,9 +35,16 @@ export const yzygoldConfig: ArtistConfig = {
 
   getArtistName(eraName) {
     if (!eraName) return 'Kanye West';
-    const albumNames = Object.keys(this.ALBUM_RELEASE_DATES);
-    const donda3Index = albumNames.indexOf('Donda [V3]');
-    const eraIndex = albumNames.indexOf(eraName);
+    // Eras may have been re-keyed onto the live sheet's names (liveEraMeta.ts),
+    // so look a config name up under its sheet name too.
+    const albumNames = this.ALBUM_ORDER ?? Object.keys(this.ALBUM_RELEASE_DATES ?? {});
+    const indexOf = (n: string) => {
+      const i = albumNames.indexOf(n);
+      const mapped = this.ERA_MAPPINGS?.[n];
+      return i !== -1 || !mapped ? i : albumNames.indexOf(mapped);
+    };
+    const donda3Index = indexOf('Donda [V3]');
+    const eraIndex = indexOf(eraName);
     if (donda3Index !== -1 && eraIndex !== -1 && eraIndex > donda3Index) return 'YE';
     return 'Kanye West';
   },
