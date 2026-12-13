@@ -27,19 +27,27 @@ export function isRealSheetEra(era: LiveEra): boolean {
   return real.length >= 3;
 }
 
-// The configured name for a live era key: an ERA_MAPPINGS rename, else the config
-// era it matches up to case/punctuation (the sheet retitled "Hardstone Psycho" to
-// "HARDSTONE PSYCHO"), else the key itself.
-export function configuredEraNameFor(
-  key: string,
+// Which bundled-config era a sheet era is, so the config's extras (release date,
+// theme, disclaimer, fallback cover) follow the era under the sheet's own name.
+// The sheet era's name and its song-row spellings (`aliases`, from a.ts) are each
+// tried: an exact config name, an ERA_MAPPINGS rename, then a match up to
+// case/punctuation ("HARDSTONE PSYCHO" ↔ "Hardstone Psycho"). Returns undefined
+// when the era is new to the config.
+export function configEraFor(
+  era: LiveEra,
   mappings: Record<string, string> | undefined,
-  dates: Record<string, string> | undefined,
-): string {
+  configNames: Iterable<string>,
+): string | undefined {
+  const names = [...configNames];
+  const has = new Set(names);
   const maps = mappings ?? {};
-  const mapKey = Object.keys(maps).find(k => k.toLowerCase() === key.toLowerCase());
-  if (mapKey) return maps[mapKey];
-  const d = dates ?? {};
-  if (key in d) return key;
-  const nk = normKey(key);
-  return Object.keys(d).find(n => normKey(n) === nk) ?? key;
+  for (const raw of [era.name, ...(era.aliases ?? [])]) {
+    if (has.has(raw)) return raw;
+    const mapKey = Object.keys(maps).find(k => k.toLowerCase() === raw.toLowerCase());
+    if (mapKey && has.has(maps[mapKey])) return maps[mapKey];
+    const nk = normKey(raw);
+    const loose = names.find(n => normKey(n) === nk);
+    if (loose) return loose;
+  }
+  return undefined;
 }

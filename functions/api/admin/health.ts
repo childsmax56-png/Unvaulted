@@ -3,7 +3,7 @@ import { requireModerator } from './_admin';
 import { resolveTrackerCsv } from '../[artist]/_sheets';
 import { splitCSVRows } from '../[artist]/_csvParser';
 import { ARTIST_REGISTRY } from '../../../src/artists/registry';
-import { configuredEraNameFor, isRealSheetEra, type LiveEra } from '../../../src/eraMatching';
+import { configEraFor, isRealSheetEra, type LiveEra } from '../../../src/eraMatching';
 
 // GET /api/admin/health?tracker=<slug> — data health for one official tracker:
 //   - per tab: which source served it (live sheet / Sheets API / committed
@@ -67,10 +67,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const data = await res.json() as { eras?: Record<string, LiveEra> };
     for (const era of Object.values(data.eras ?? {})) {
       const n = Object.values(era.data ?? {}).reduce((sum, b) => sum + (Array.isArray(b) ? b.length : 0), 0);
-      // Rename eras the way the client does (ERA_MAPPINGS, then a case/punctuation
-      // match to a configured era) so a renamed sheet era isn't reported as missing.
-      const name = configuredEraNameFor(era.name, config.ERA_MAPPINGS, config.ALBUM_RELEASE_DATES);
-      if (!(name in config.ALBUM_RELEASE_DATES) && isRealSheetEra({ ...era, name })) autoShown.add(name);
+      // Match the sheet era to its config era the way the client does (its name or
+      // song-row spellings: exact, ERA_MAPPINGS, then case/punctuation) so an era
+      // the sheet titles differently isn't reported as missing or empty.
+      const configName = configEraFor(era, config.ERA_MAPPINGS, Object.keys(config.ALBUM_RELEASE_DATES));
+      const name = configName ?? era.name;
+      if (!configName && isRealSheetEra(era)) autoShown.add(name);
       songsPerEra[name] = (songsPerEra[name] ?? 0) + n;
       songs += n;
     }

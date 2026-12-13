@@ -1,8 +1,25 @@
-// Era-name reconciliation shared by a.ts (era grid) and era-meta.ts (live era covers).
+// Era-name rules shared by a.ts (era grid) and era-meta.ts (live era covers).
+// An era is named exactly as its sheet header row titles it.
 
-// App.tsx ERA_MAPPINGS renames these keys after receiving the response, which moves them
-// to the end of the object and breaks ordering. Return the final names directly so
-// App.tsx sees them as already-mapped and leaves them in place.
+// An era header's title. Sheets wrap long titles onto a second line in the
+// Name cell ("The Jukebox: ⏎ Prelude To The Class Clown", "Music of the Spheres
+// ⏎ Vol. 1: From Earth With Love"); join that line back on when the first one
+// clearly runs on. A parenthesised line is the subtitle/alt titles, not the title.
+export function parseEraHeaderName(raw: string): { name: string; extra: string | undefined } {
+  const lines = raw.split('\n').map(l => l.trim());
+  let name = lines[0] ?? '';
+  let i = 1;
+  while (i < lines.length && lines[i] && !lines[i].startsWith('(') && (/[:/,&\-–]$/.test(name) || /^vol\b/i.test(lines[i]))) {
+    name = `${name} ${lines[i]}`;
+    i++;
+  }
+  const extra = lines.slice(i).join('\n').trim().replace(/^\n+/, '') || undefined;
+  return { name: name.replace(/\s+/g, ' ').trim(), extra };
+}
+
+// Variant spellings song rows use for an era. a.ts folds a song row onto its
+// header only when the target here is a header on that sheet; it never renames
+// a header.
 export const ERA_NAME_MAP: Record<string, string> = {
   'Turbo Grafx 16': 'Turbo Grafix 16',
   'Turbo Grafx-16': 'Turbo Grafix 16',

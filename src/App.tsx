@@ -19,8 +19,8 @@ import { handleShareSilent } from './components/EraDetail';
 import { TrackerData, Era, Song, SearchFilters } from './types';
 import { ContributorContext } from './ContributorContext';
 import { ContributorView } from './components/ContributorView';
-import { applyLiveEras, loadLiveEraArtwork, configuredEraName } from './liveEraMeta';
-import { matchesFilters, createSlug, getSongSlug, getCleanSongNameWithTags, isSongNotAvailable, looksLikeRealLink, isChallengeGatedAudioHost, formatTextForNotification, CUSTOM_IMAGES, HIDDEN_ALBUMS, ALBUM_RELEASE_DATES, ERA_DISCLAIMERS, getArtistName, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, handleDownloadFile, pixeldrainProxyBase } from './utils';
+import { applyLiveEras, loadLiveEraArtwork } from './liveEraMeta';
+import { ERA_MAPPINGS, CUSTOM_ALBUM_INFO, matchesFilters, createSlug, getSongSlug, getCleanSongNameWithTags, isSongNotAvailable, looksLikeRealLink, isChallengeGatedAudioHost, formatTextForNotification, CUSTOM_IMAGES, HIDDEN_ALBUMS, ALBUM_RELEASE_DATES, ERA_DISCLAIMERS, getArtistName, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, handleDownloadFile, pixeldrainProxyBase } from './utils';
 import { isLastfmLoggedIn, saveLastfmSession, clearLastfmSession, scrobbleTrack, updateNowPlaying, cleanTrackName, parseArtistFromSong, cleanAlbumName, applyLastfmArtistOverride } from './lastfm';
 import { logListen, isListeningLoggedIn } from './listening';
 import { SpotifyLinkPopup } from './components/SpotifyLinkPopup';
@@ -271,7 +271,7 @@ axios.interceptors.request.use((config) => {
 
 export default function App() {
   // Read artist config at component render time (after setActiveConfig was called by ArtistRoute)
-  const { STORAGE_PREFIX, HARDCODED_SHEET_ID, HARDCODED_SHEET_GID, SHEET_URL_UNRELEASED, SHEET_URL_RECENT, SHEET_URL_RECENT_PRODUCTION, ERA_MAPPINGS, CUSTOM_ALBUM_INFO, slug: ARTIST_SLUG } = activeConfig;
+  const { STORAGE_PREFIX, HARDCODED_SHEET_ID, HARDCODED_SHEET_GID, SHEET_URL_UNRELEASED, SHEET_URL_RECENT, SHEET_URL_RECENT_PRODUCTION, slug: ARTIST_SLUG } = activeConfig;
   const { settings } = useSettings();
 
   // When running under /:artist/ prefix on a unified host (e.g. unvaulted.cc/yzygold/),
@@ -778,6 +778,11 @@ export default function App() {
 
   function injectMissingEraStubs(targetJson: any) {
     if (!targetJson.eras) targetJson.eras = {};
+    // When the eras came from the tracker's sheet (header rows carry file counts),
+    // the sheet decides which eras exist: don't add empty cards for config eras
+    // it doesn't have (old spellings, eras the sheet dropped). They stay in the
+    // config, so songs from the Recent tab or local files can still fill them.
+    if (Object.values(targetJson.eras).some((e: any) => e?.fileInfo?.length)) return;
     Object.keys(ALBUM_RELEASE_DATES).forEach(eraName => {
       if (!targetJson.eras[eraName]) {
         targetJson.eras[eraName] = { name: eraName, data: { 'Unreleased Tracks': [] } };
@@ -1023,20 +1028,32 @@ export default function App() {
         const rawJson = mainRes.data;
         const json = JSON.parse(JSON.stringify(rawJson));
 
+        // The sheet names the eras: re-key the bundled config onto the sheet's era
+        // names, register new eras and take the sheet's order, descriptions, covers
+        // and file counts (see liveEraMeta.ts). Done first so ERA_MAPPINGS below
+        // already leads every other spelling to the sheet's name.
+        applyLiveEras(json.eras);
+        // Era covers come from a heavier endpoint — swap them in once loaded.
+        loadLiveEraArtwork(ARTIST_SLUG, json.eras).then(changed => {
+          if (changed) setData(prev => (prev ? { ...prev } : prev));
+        });
+
         // Rebuild each category object in the same key-insertion order so that
-        // renaming an era (e.g. "TurboGrafx 16" → "Turbo Grafx 16") does NOT
-        // move it to the end of the object and break the display order.
+        // renaming a key (e.g. an Art-tab "TurboGrafx 16" → the era's name) does
+        // NOT move it to the end of the object and break the display order. Eras
+        // keep the sheet's names as they are.
         const categoriesToNormalize = ['eras', 'art', 'misc', 'stems', 'fakes', 'reference_track'];
         categoriesToNormalize.forEach(category => {
           if (!json[category]) return;
           const rebuilt: Record<string, any> = {};
           Object.keys(json[category]).forEach(key => {
             const matchedMapKey = Object.keys(ERA_MAPPINGS).find(k => k.toLowerCase() === key.toLowerCase());
-            // Eras also match their configured name up to case/punctuation, so a
-            // sheet retitling "Hardstone Psycho" → "HARDSTONE PSYCHO" doesn't hide it.
-            const mappedKey = category === 'eras'
-              ? configuredEraName(key)
-              : (matchedMapKey ? ERA_MAPPINGS[matchedMapKey] : key);
+            // Eras keep the sheet's names; an era of song-row spellings the config maps
+            // onto another sheet era (shadygold "SITB / M&MST" under its "Still In The
+            // Bassmint / The M&M Solo Tape" header) folds into that era.
+            const mapTarget = matchedMapKey ? ERA_MAPPINGS[matchedMapKey] : key;
+            const mappedKey = category !== 'eras' ? mapTarget
+              : (mapTarget !== key && json.eras[mapTarget] ? mapTarget : key);
             const isRename = mappedKey !== key;
             const value = json[category][key];
 
@@ -1073,14 +1090,6 @@ export default function App() {
             }
           });
           json[category] = rebuilt;
-        });
-
-        // Register eras the sheet has but the bundled config doesn't, and take the
-        // sheet's era descriptions (see liveEraMeta.ts).
-        applyLiveEras(json.eras);
-        // Era covers come from a heavier endpoint — swap them in once loaded.
-        loadLiveEraArtwork(ARTIST_SLUG, json.eras).then(changed => {
-          if (changed) setData(prev => (prev ? { ...prev } : prev));
         });
 
         const mykData = mykRes.data;

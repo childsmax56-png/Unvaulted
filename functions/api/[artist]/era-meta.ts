@@ -1,6 +1,6 @@
 import { getLiveTabRef } from './_sheets';
 import { fetchSheetRowImages } from './_htmlview';
-import { mapEraName } from './_eraNames';
+import { parseEraHeaderName } from './_eraNames';
 
 // GET /api/{slug}/era-meta — era covers + descriptions read live from the
 // tracker's Unreleased tab.
@@ -16,7 +16,7 @@ import { mapEraName } from './_eraNames';
 
 const CACHE_TTL = 15 * 60;
 // Bump when the response shape/parsing changes so stale edge entries are skipped.
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 6;
 
 const json = (data: unknown, maxAge: number) => new Response(JSON.stringify(data), {
   headers: {
@@ -57,7 +57,7 @@ export const onRequestGet: PagesFunction = async (context) => {
     const countsAt = cells.findIndex(c => c.includes('\n') && isCountsText(c));
     if (countsAt === -1 || countsAt > 2 || !row.images.length) return;
     const nameAt = countsAt + 1;
-    let name = (cells[nameAt] ?? '').split('\n')[0].replace(/[ \t]{2,}/g, ' ').trim();
+    let name = parseEraHeaderName((cells[nameAt] ?? '').replace(/[ \t]{2,}/g, ' ')).name;
     // Some sheets (drizzygold) use a title image as the era name — take the name
     // from the Era column of the first song row below instead.
     if (!name) {
@@ -73,8 +73,8 @@ export const onRequestGet: PagesFunction = async (context) => {
     const description = cells
       .filter((c, ci) => ci !== nameAt && c.length >= 60 && !/^https?:\/\//i.test(c) && !isCountsText(c) && !/^\(\d/.test(c))
       .sort((a, b) => b.length - a.length)[0];
-    const key = mapEraName(name);
-    if (!eras[key]) eras[key] = { image, description };
+    // Keyed by the sheet's own era title, as /a names the era.
+    if (!eras[name]) eras[name] = { image, description };
   });
 
   const res = json({ eras }, CACHE_TTL);

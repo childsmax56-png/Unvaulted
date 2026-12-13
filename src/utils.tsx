@@ -278,6 +278,21 @@ export const CUSTOM_IMAGES: Record<string, string> = new Proxy({} as Record<stri
   ownKeys: () => Object.keys(activeConfig.CUSTOM_IMAGES),
   getOwnPropertyDescriptor: (_, k: string) => ({ configurable: true, enumerable: true, value: activeConfig.CUSTOM_IMAGES[k] }),
 });
+// Live views of the active config's era renames and file counts: liveEraMeta.ts
+// re-keys them onto the sheet's era names after the eras load, so read them
+// through here rather than from a destructured copy.
+export const ERA_MAPPINGS: Record<string, string> = new Proxy({} as Record<string, string>, {
+  get: (_, k: string) => activeConfig.ERA_MAPPINGS[k],
+  has: (_, k: string) => k in activeConfig.ERA_MAPPINGS,
+  ownKeys: () => Object.keys(activeConfig.ERA_MAPPINGS),
+  getOwnPropertyDescriptor: (_, k: string) => ({ configurable: true, enumerable: true, value: activeConfig.ERA_MAPPINGS[k] }),
+});
+export const CUSTOM_ALBUM_INFO: Record<string, string[]> = new Proxy({} as Record<string, string[]>, {
+  get: (_, k: string) => activeConfig.CUSTOM_ALBUM_INFO[k],
+  has: (_, k: string) => k in activeConfig.CUSTOM_ALBUM_INFO,
+  ownKeys: () => Object.keys(activeConfig.CUSTOM_ALBUM_INFO),
+  getOwnPropertyDescriptor: (_, k: string) => ({ configurable: true, enumerable: true, value: activeConfig.CUSTOM_ALBUM_INFO[k] }),
+});
 export const ALBUM_RELEASE_DATES: Record<string, string> = new Proxy({} as Record<string, string>, {
   get: (_, k: string) => activeConfig.ALBUM_RELEASE_DATES[k],
   has: (_, k: string) => k in activeConfig.ALBUM_RELEASE_DATES,
