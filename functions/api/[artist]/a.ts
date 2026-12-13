@@ -311,6 +311,9 @@ const ARTIST_ERA_ORDERS: Record<string, string[]> = {
   ],
 };
 
+// A file-counts label ("12 OG File(s)", "40 Full", "3 Snippet(s)") rather than a name.
+const isCountsLabel = (s: string) => /^\d+\s+(OG|Full|Tagged|Partial|Snippets?|Stem|Unavailable)\b/i.test(s);
+
 // Order eras by a fixed list, then slot each era the list doesn't name in right
 // after the era it follows in the sheet (so a newly added era lands in place
 // instead of at the end or being dropped).
@@ -452,13 +455,16 @@ export const onRequestGet: PagesFunction = async (context) => {
 
     // First pass: collect real era names from header rows (mapped to final names).
     // Header rows have newlines in the Era field (file counts). Stats rows also have newlines
-    // but their Name field starts with a digit — skip those.
+    // but their Name field is another counts label ("12 OG File(s)") — skip those. Match the
+    // label, not just a leading number: plenty of real eras start with one ("2014 Forest
+    // Hills Drive", "2 Pimp A Caterpillar [V1]", "38 Baby"), and dropping their header row
+    // lost the era's file counts, description and cover.
     const validEraNames = new Set<string>(); // raw CSV names AND mapped names
     for (const row of rows) {
       const eraField = row['Era'] ?? '';
       if (!eraField.includes('\n')) continue;
       const { name: eraName } = parseSongName(collapseSpaces(row[NAME_KEY] ?? ''));
-      if (eraName && !/^\d+\s/.test(eraName)) {
+      if (eraName && !isCountsLabel(eraName)) {
         validEraNames.add(eraName);
         // Also add the mapped name so song rows whose Era column uses the short name are found
         validEraNames.add(mapEraName(eraName));
@@ -494,7 +500,7 @@ export const onRequestGet: PagesFunction = async (context) => {
     for (const row of rows) {
       if (row['Era'] && !row['Era'].includes('\n')) row['Era'] = foldSongEra(collapseSpaces(row['Era']).trim());
       const eraField = collapseSpaces(row['Era'] ?? '').trim();
-      if (eraField && !eraField.includes('\n') && !/^\d+\s+(OG|Full|Tagged|Partial|Snippet|Unavailable)\b/i.test(eraField) && !isJunkEraText(eraField)) {
+      if (eraField && !eraField.includes('\n') && !isCountsLabel(eraField) && !isJunkEraText(eraField)) {
         validEraNames.add(eraField);
         validEraNames.add(mapEraName(eraField));
       }
