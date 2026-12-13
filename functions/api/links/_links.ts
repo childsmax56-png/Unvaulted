@@ -126,7 +126,12 @@ export async function checkLink(url: string, env: { PIXELDRAIN_PROXY_URL?: strin
     // Don't download file bodies — we only need the status line.
     res.body?.cancel().catch(() => {});
     if (res.status === 404 || res.status === 410) {
-      return { status: 'dead', httpStatus: res.status, detail: 'Host says the file is gone' };
+      // Confirm with a plain request before calling it dead: a host that starts
+      // answering 404 to ranged or Worker probes would otherwise bury every link
+      // it serves.
+      const confirm = await confirmGone(probe.target, controller.signal);
+      if (confirm === true) return { status: 'dead', httpStatus: res.status, detail: 'Host says the file is gone' };
+      return { status: confirm === false ? 'ok' : 'unknown', httpStatus: res.status, detail: 'Unconfirmed 404' };
     }
     if (res.ok) return { status: 'ok', httpStatus: res.status };
     return { status: 'unknown', httpStatus: res.status, detail: `HTTP ${res.status}` };
@@ -136,6 +141,33 @@ export async function checkLink(url: string, env: { PIXELDRAIN_PROXY_URL?: strin
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Second opinion on a 404: the same target without a Range header. true = gone
+// (404/410 again), false = the file answered, null = couldn't tell.
+async function confirmGone(target: string, signal: AbortSignal): Promise<boolean | null> {
+  try {
+    const res = await fetch(target, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; UnvaultedLinkCheck/1.0)' },
+      redirect: 'follow',
+      signal,
+    });
+    res.body?.cancel().catch(() => {});
+    if (res.status === 404 || res.status === 410) return true;
+    return res.ok ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+// A real outage takes out a few links, not most of a tracker. When a tracker's
+// dead links are this large a share of what was checked, the checker misfired
+// (a host changed how it answers probes) — show no badges rather than paint the
+// whole tracker dead.
+export const DEAD_SHARE_LIMIT = 0.25;
+export const DEAD_COUNT_FLOOR = 25;
+export function deadLooksImplausible(dead: number, checked: number): boolean {
+  return dead >= DEAD_COUNT_FLOOR && checked > 0 && dead / checked > DEAD_SHARE_LIMIT;
 }
 
 // Upsert one check result. `dead_since` is kept from the first dead verdict so
