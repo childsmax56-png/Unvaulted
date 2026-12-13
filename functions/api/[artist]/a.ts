@@ -28,6 +28,9 @@ function parseSongName(raw: string): { name: string; extra: string | undefined }
 const ARTIST_SONG_ERA_FIXES: Record<string, Record<string, string>> = {
   // two rows use the short name; the era's header is "SUPER SLIMEY 2 [V1]"
   futuregold: { 'Super Slimey 2': 'SUPER SLIMEY 2 [V1]' },
+  // the live sheet files the debut album's early songs under its "Pre-Gorilla" /
+  // "Gorilla" sub-sections; they belong to the "Gorillaz" era
+  gorillazgold: { 'Pre - Gorilla': 'Gorillaz', 'Gorilla': 'Gorillaz' },
 };
 
 // Per-artist ERA_ORDER for artists whose CSVs have eras in the wrong order.

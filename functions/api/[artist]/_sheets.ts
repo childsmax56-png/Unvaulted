@@ -573,7 +573,7 @@ const SHEET_SOURCES: Record<string, SheetSource> = {
     gids: {
       unreleased: '997745212',
       released: '1996914149',
-      recent: '1477985219',
+      recent: '949413255',
       art: '911302545',
       misc: '151105392',
     },
@@ -925,20 +925,43 @@ function renameLiveHeaders(csv: string, renames: Record<string, string>): string
 // wrapped header words ("Leak\nDate") and name a Notes column whose header cell
 // is a bare link (futuregold's is its Discord invite). Only fills a canonical
 // name that's missing, so a tab that already has it is left alone.
-const UNRELEASED_HEADER_NAMES = new Set(['Leak Date', 'File Date', 'Track Length', 'Available Length']);
+//
+// gorillazgold's sheet shifted its labels one column left: the Era column reads
+// "TItle", the song-name column has no label, and the Notes column is labelled
+// with its Discord server's name. a.ts renames column A to "Era" and then finds
+// no Name column, so every row is dropped (0 songs). When column A carries the
+// name/title label and column B is blank, label them Era / Name and call the
+// next column Notes if no column already is.
+const UNRELEASED_HEADER_NAMES = ['Leak Date', 'File Date', 'Track Length', 'Available Length'];
+const KNOWN_UNRELEASED_HEADER = /^(era|name|title|notes|info|track length|length|file date|leak date|type|available length|availability|portion|quality|link\(s\)|links?|source)$/i;
 
 function fixUnreleasedHeaders(csv: string): string {
   const rows = splitCSVRows(csv);
   const h = rows.findIndex(r => r.slice(0, 3).some(c => /^\s*(name|title)\b/i.test(c)));
   if (h === -1) return csv;
   const header = rows[h];
-  const present = new Set(header.map(c => c.trim()));
   let changed = false;
+  const norm = (c: string) => c.replace(/\s+/g, ' ').trim();
+  if (/^\s*(name|title)\s*$/i.test(header[0] ?? '') && !(header[1] ?? '').trim()) {
+    header[0] = 'Era';
+    header[1] = 'Name';
+    const notesAt = 2;
+    if (header.length > notesAt && !header.some(x => /^\s*(Notes|Info)\b/.test(x)) && !KNOWN_UNRELEASED_HEADER.test(norm(header[notesAt]))) {
+      header[notesAt] = 'Notes';
+    }
+    changed = true;
+  }
+  const present = new Set(header.map(c => c.trim()));
   rows[h] = header.map(cell => {
-    const c = cell.replace(/\s+/g, ' ').trim();
+    const c = norm(cell);
     let target = c;
     if (/^https?:\/\/\S+$/.test(c) && !header.some(x => /^\s*Notes\b/.test(x))) target = 'Notes';
-    else if (!UNRELEASED_HEADER_NAMES.has(c)) return cell;
+    else {
+      // Case-insensitive, so "FILE DATE" matches too.
+      const canonical = UNRELEASED_HEADER_NAMES.find(n => n.toLowerCase() === c.toLowerCase());
+      if (!canonical) return cell;
+      target = canonical;
+    }
     if (target === cell || present.has(target)) return cell;
     present.add(target);
     changed = true;

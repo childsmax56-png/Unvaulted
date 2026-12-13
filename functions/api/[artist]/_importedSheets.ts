@@ -71,7 +71,7 @@ const IMPORTED_SOURCES: Record<string, ImportedSource> = {
       recent: t('0', 'recent-from-unreleased'),
       released: t('1874184279', 'released'),
       art: t('171524654', 'passthrough'),
-      'album-copies': t('1083177166', 'passthrough'),
+      'album-copies': t('2138652788', 'passthrough'),
       stems: t('1642376975', 'stems'),
       'music-videos': t('677046238', 'passthrough'),
       misc: t('279373297', 'passthrough'),

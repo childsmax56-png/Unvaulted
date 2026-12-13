@@ -1,5 +1,6 @@
 import { activeConfig } from './artists/activeConfig';
 import { fetchEraMeta, type EraMeta } from './player/sheetCovers';
+import { normKey, isRealSheetEra, configuredEraNameFor, type LiveEra } from './eraMatching';
 
 // Live era metadata from the tracker's Google Sheet, layered over the bundled
 // artist config (src/artists/<slug>.ts):
@@ -14,43 +15,13 @@ import { fetchEraMeta, type EraMeta } from './player/sheetCovers';
 // The config is copied-on-write (never mutated in place) because activeConfig
 // shares its objects with ARTIST_REGISTRY, which other pages read.
 
-type ErasMap = Record<string, {
-  name: string; fileInfo?: string[]; description?: string; image?: string; aliases?: string[]; data?: Record<string, unknown[]>;
-}>;
+type ErasMap = Record<string, LiveEra>;
 
-type SheetSong = { url?: string; track_length?: string; available_length?: string; quality?: string };
-
-// Only auto-register eras that look like real sheet eras: a title-like name (not
-// a footer sentence or a ⭐-tagged song row a.ts picked up) and either a header
-// row with a file-counts block ("12 OG File(s)", "40 Full", ...) and at least one
-// song, or — for eras the sheet lists with no header row (kdotgold "2 Pimp A
-// Caterpillar") — at least 3 songs with real data (a link, length or quality).
-// Header-name variants of a configured era (songs filed under the config's
-// spelling) come through with no songs and are skipped.
-function isRealSheetEra(era: ErasMap[string]): boolean {
-  const name = era.name.trim();
-  if (!name || name.length > 80 || /[.!?]$/.test(name) || /^[^\p{L}\p{N}(["'$]/u.test(name)) return false;
-  const songs = Object.values(era.data ?? {}).flatMap(list => (Array.isArray(list) ? list : [])) as SheetSong[];
-  const counts = (era.fileInfo ?? []).filter(l => /^\d+\s+\S/.test(l)).length;
-  if (counts >= 2) return songs.length > 0;
-  const real = songs.filter(s => s.url || s.track_length?.trim() || s.available_length?.trim() || s.quality?.trim());
-  return real.length >= 3;
-}
-
-export const normKey = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
-
-// The configured name for a live era key: an ERA_MAPPINGS rename, else the config
-// era it matches up to case/punctuation (the sheet retitled "Hardstone Psycho" to
-// "HARDSTONE PSYCHO"), else the key itself. Matching the config keeps its cover,
-// release date, description and order, and the era's links/favorites.
+// The configured name for a live era key (see eraMatching.ts). Matching the
+// config keeps its cover, release date, description and order, and the era's
+// links/favorites.
 export function configuredEraName(key: string): string {
-  const mappings = activeConfig.ERA_MAPPINGS ?? {};
-  const mapKey = Object.keys(mappings).find(k => k.toLowerCase() === key.toLowerCase());
-  if (mapKey) return mappings[mapKey];
-  const dates = activeConfig.ALBUM_RELEASE_DATES ?? {};
-  if (key in dates) return key;
-  const nk = normKey(key);
-  return Object.keys(dates).find(n => normKey(n) === nk) ?? key;
+  return configuredEraNameFor(key, activeConfig.ERA_MAPPINGS, activeConfig.ALBUM_RELEASE_DATES);
 }
 
 export function applyLiveEras(eras: ErasMap | undefined): void {
