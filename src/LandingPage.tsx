@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   RefreshCw, LogIn, LogOut, User, X, ShieldCheck, Search, Settings as SettingsIcon, Menu, LayoutGrid,
@@ -796,6 +796,29 @@ function TrackerCard({ config, isFavorite, onToggleFavorite }: {
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuOpen, ref, closeMenu);
 
+  // Keep the menu inside the viewport: on narrow screens a right-aligned menu
+  // on a left-column card runs off the left edge, and one near the bottom
+  // ends up under the mobile tab bar.
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuPos, setMenuPos] = useState<{ shift: number; up: boolean }>({ shift: 0, up: false });
+  useLayoutEffect(() => {
+    if (!menuOpen) { setMenuPos({ shift: 0, up: false }); return; }
+    const el = menuRef.current;
+    if (!el) return;
+    const pad = 8;
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const r = el.getBoundingClientRect();
+    let shift = 0;
+    if (r.left < pad) shift = pad - r.left;
+    else if (r.right > vw - pad) shift = vw - pad - r.right;
+    const tabbar = document.querySelector('.lp-tabbar');
+    const tabbarH = tabbar && getComputedStyle(tabbar).display !== 'none' ? tabbar.getBoundingClientRect().height : 0;
+    const cardTop = ref.current?.getBoundingClientRect().top ?? 0;
+    const up = r.bottom > vh - tabbarH - pad && cardTop - r.height > pad;
+    setMenuPos({ shift, up });
+  }, [menuOpen]);
+
   const href = `/${config.slug}`;
   const sheet = SHEET_URLS[config.slug];
   const alts = config.alternateTrackers ?? [];
@@ -841,7 +864,12 @@ function TrackerCard({ config, isFavorite, onToggleFavorite }: {
         <div className="lp-card-alts">+{alts.length} alt tracker{alts.length > 1 ? 's' : ''}</div>
       )}
       {menuOpen && (
-        <div className="lp-menu" role="menu">
+        <div
+          ref={menuRef}
+          className={`lp-menu${menuPos.up ? ' up' : ''}`}
+          role="menu"
+          style={menuPos.shift ? { transform: `translateX(${menuPos.shift}px)` } : undefined}
+        >
           <button role="menuitem" onClick={() => { onToggleFavorite(config.slug); setMenuOpen(false); }}>
             <Star size={15} /> {isFavorite ? 'Remove from favorites' : 'Add to favorites'}
           </button>
