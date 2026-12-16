@@ -1073,7 +1073,19 @@ const HEADER_ALIASES_TAB: Record<string, Record<string, string>> = {
   misc: { Date: 'Date Made', 'Recording Date': 'File Date', 'Currently Available': 'Available Length', 'Entry Length': 'Length' },
   fakes: { 'Currently Available': 'Available Length', 'when it leeked': 'Leak Date' },
   released: { Date: 'Release Date' },
+  // uzigold's Recent tab: "Date of Recording", "Surface/ Release Date",
+  // "Availability/ Release Method" (the "/ ..." part is handled below).
+  recent: {
+    'Date of Recording': 'File Date', Surface: 'Leak Date', 'Surface Date': 'Leak Date',
+    Availability: 'Available Length', 'Currently Available': 'Available Length',
+  },
 };
+// Columns the views read by exact name. A compound live header whose first part
+// is one of these (or an alias of one) is renamed to it: "Links/ Streaming Links
+// (pillows.su)" → "Link(s)", "Quality/ Currently on DSPs?" → "Quality".
+const CANONICAL_COLUMNS = new Set([
+  'Era', 'Track Length', 'File Date', 'Leak Date', 'Available Length', 'Quality', 'Link(s)', 'Type', 'Length',
+]);
 // recent: some sheets suffix the link header with a hint ("Link(s)\n(for 1+ links, ...)").
 const CANONICALIZED_TABS = new Set(Object.keys(HEADER_ALIASES_TAB).concat('stems', 'recent'));
 
@@ -1107,7 +1119,11 @@ function canonicalizeLiveHeaders(tab: string, csv: string): string {
       return hinted[1];
     }
     if (/^(Name|Notes)\b/.test(cell.trim())) return cell;
-    const target = /^https?:\/\/\S+$/.test(c) ? 'Notes' : tabAliases[c] ?? HEADER_ALIASES_ALL[c] ?? c;
+    const aliasOf = (x: string): string | undefined =>
+      tabAliases[x] ?? HEADER_ALIASES_ALL[x] ?? (CANONICAL_COLUMNS.has(x) ? x : undefined);
+    // "Links/ Streaming Links", "Quality / Currently on DSPs?": go by the part before the slash.
+    const compound = c.includes('/') ? aliasOf(c.split('/')[0].trim()) : undefined;
+    const target = /^https?:\/\/\S+$/.test(c) ? 'Notes' : tabAliases[c] ?? HEADER_ALIASES_ALL[c] ?? compound ?? c;
     if (target === cell) return cell;
     if (target !== c && present.has(target)) return cell;
     if (target === 'Name' && header.some(x => x.trim().startsWith('Name'))) return cell;

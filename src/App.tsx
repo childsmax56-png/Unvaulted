@@ -961,8 +961,16 @@ export default function App() {
 
       // The live row may sit outside the snapshot's subera banner (or the live
       // sheet may lack one), so keep the snapshot's banner when the row has none.
-      const keepSubera = (next: Song, prev: Song): Song =>
-        next.subera || !prev.subera ? next : { ...next, subera: prev.subera, subera_note: prev.subera_note };
+      // Likewise keep the snapshot's link and quality when the live row has none — a
+      // renamed column on the sheet (uzigold's Recent tab: "Links/ Streaming Links")
+      // must not blank every song it matches and grey the whole tracker out.
+      const keepSubera = (next: Song, prev: Song): Song => {
+        let out = next.subera || !prev.subera ? next : { ...next, subera: prev.subera, subera_note: prev.subera_note };
+        if (!out.url && !(out.urls?.length) && (prev.url || prev.urls?.length)) out = { ...out, url: prev.url, urls: prev.urls };
+        if (!out.quality && prev.quality) out = { ...out, quality: prev.quality };
+        if (!out.available_length && prev.available_length) out = { ...out, available_length: prev.available_length };
+        return out;
+      };
 
       // Try each strategy in turn; replace the first matching entry in place.
       let replaced = false;
