@@ -12,7 +12,7 @@ import { FullScreenPlayer } from './components/FullScreenPlayer';
 import { ArtGallery, ArtEntry } from './components/ArtGallery';
 import { StemsView, StemEntry } from './components/StemsView';
 import { MiscView, MiscEntry } from './components/MiscView';
-import { TracklistsView, TracklistAlbum, TracklistLegendItem } from './components/TracklistsView';
+import { TracklistsView, shownEra, TracklistAlbum, TracklistLegendItem } from './components/TracklistsView';
 import { QueueModal } from './components/QueueModal';
 import { handleShareSilent } from './components/EraDetail';
 
@@ -252,8 +252,9 @@ import { QuickTagBar } from './components/FilterMenu';
 import { TagFilterBar, TagSelection, detectTagColumns, applyTagFilter } from './components/TagFilterBar';
 import { AccountNudge } from './components/AccountNudge';
 
-// See ArtistConfig.mergeRecentIntoEras.
-const MERGE_RECENT = activeConfig.mergeRecentIntoEras !== false;
+// See ArtistConfig.mergeRecentIntoEras. Read when called: this module loads
+// before setActiveConfig() has applied the tracker's own config.
+const mergeRecent = () => activeConfig.mergeRecentIntoEras !== false;
 
 // When viewing a community (user-built) tracker, attach the signed-in account's
 // token to our own /api/ data requests. This lets the creator/admin preview a
@@ -1041,6 +1042,15 @@ export default function App() {
         // and file counts (see liveEraMeta.ts). Done first so ERA_MAPPINGS below
         // already leads every other spelling to the sheet's name.
         applyLiveEras(json.eras);
+        // Tabs that loaded before this were filed under the config's era names;
+        // move them onto the sheet's.
+        const refile = <T,>(rows: T[]): T[] => (Array.isArray(rows) ? normalizeEraField(rows) : rows);
+        setMvData(refile);
+        setArtData(refile);
+        setStemsData(refile);
+        setMiscData(refile);
+        setReleasedData(refile);
+        setFakesData(refile);
         // Era covers come from a heavier endpoint — swap them in once loaded.
         loadLiveEraArtwork(ARTIST_SLUG, json.eras).then(changed => {
           if (changed) setData(prev => (prev ? { ...prev } : prev));
@@ -1163,17 +1173,17 @@ export default function App() {
             }
           });
           applyLocalSongs(nextJson, localRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(nextJson, sheetsRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(nextJson, recentTabRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(nextJson, recentRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(nextJson, sheetsRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(nextJson, recentTabRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(nextJson, recentRes.data);
           injectMissingEraStubs(nextJson);
           setData(nextJson);
         } else {
           const baseJson = JSON.parse(JSON.stringify(json));
           applyLocalSongs(baseJson, localRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(baseJson, sheetsRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(baseJson, recentTabRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(baseJson, recentRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(baseJson, sheetsRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(baseJson, recentTabRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(baseJson, recentRes.data);
           injectMissingEraStubs(baseJson);
           setData(baseJson);
         }
@@ -1767,9 +1777,9 @@ export default function App() {
         setData(prev => {
           if (!prev) return prev;
           const next = JSON.parse(JSON.stringify(prev));
-          if (MERGE_RECENT) applyTrackerSheetSongs(next, sheetsRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(next, recentTabRes.data);
-          if (MERGE_RECENT) applyTrackerSheetSongs(next, recentRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(next, sheetsRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(next, recentTabRes.data);
+          if (mergeRecent()) applyTrackerSheetSongs(next, recentRes.data);
           return next;
         });
       } catch (err) {
@@ -3425,7 +3435,7 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
               ) : activeCategory === 'tracklists' && selectedAlbum ? (
                 <TracklistsView
                   key={`tracklists-${selectedAlbum.name}`}
-                  data={tracklistsData.filter(t => t.era.toLowerCase() === selectedAlbum.name.toLowerCase())}
+                  data={tracklistsData.filter(t => shownEra(t.era).toLowerCase() === selectedAlbum.name.toLowerCase())}
                   legend={tracklistsLegend}
                   searchQuery={searchQuery}
                   eras={[...erasArray, ...relatedErasArray]}
@@ -3436,7 +3446,7 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
                   onBack={() => setSelectedAlbum(null)}
                 />
               ) : activeCategory === 'tracklists' ? (
-                <EraGrid key="tracklists-grid" eras={filteredEras.filter(e => e.name !== 'Favorites' && tracklistsData.some(t => t.era.toLowerCase() === e.name.toLowerCase()))} onSelectEra={setSelectedAlbum} />
+                <EraGrid key="tracklists-grid" eras={filteredEras.filter(e => e.name !== 'Favorites' && tracklistsData.some(t => shownEra(t.era).toLowerCase() === e.name.toLowerCase()))} onSelectEra={setSelectedAlbum} />
               ) : activeCategory === 'fakes' ? (
                 <FakesView
                   key="fakes"

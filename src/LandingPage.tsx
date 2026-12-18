@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   RefreshCw, LogIn, LogOut, User, X, ShieldCheck, Search, Settings as SettingsIcon, Menu, LayoutGrid,
@@ -768,6 +768,39 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, clo
   }, [open, ref, close]);
 }
 
+// Keeps an absolutely positioned dropdown inside the viewport: shifts it
+// sideways if it overflows either edge (e.g. a right-aligned menu on a
+// left-column card on mobile), and flips it above its anchor if it would land
+// under the mobile tab bar.
+function useMenuPosition(
+  open: boolean,
+  menuRef: React.RefObject<HTMLDivElement | null>,
+  anchorRef: React.RefObject<HTMLDivElement | null>,
+) {
+  const [pos, setPos] = useState<{ shift: number; up: boolean }>({ shift: 0, up: false });
+  useLayoutEffect(() => {
+    if (!open) { setPos({ shift: 0, up: false }); return; }
+    const el = menuRef.current;
+    if (!el) return;
+    const pad = 8;
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const r = el.getBoundingClientRect();
+    let shift = 0;
+    if (r.left < pad) shift = pad - r.left;
+    else if (r.right > vw - pad) shift = vw - pad - r.right;
+    const tabbar = document.querySelector('.lp-tabbar');
+    const tabbarH = tabbar && getComputedStyle(tabbar).display !== 'none' ? tabbar.getBoundingClientRect().height : 0;
+    const anchorTop = anchorRef.current?.getBoundingClientRect().top ?? 0;
+    const up = r.bottom > vh - tabbarH - pad && anchorTop - r.height > pad;
+    setPos({ shift, up });
+  }, [open, menuRef, anchorRef]);
+  return {
+    className: `lp-menu${pos.up ? ' up' : ''}`,
+    style: pos.shift ? { transform: `translateX(${pos.shift}px)` } : undefined,
+  };
+}
+
 // ─── Tracker cards ────────────────────────────────────────────────────────────
 
 const FAVORITES_KEY = 'vg_favorite_artists';
@@ -795,6 +828,9 @@ function TrackerCard({ config, isFavorite, onToggleFavorite }: {
   const ref = useRef<HTMLDivElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuOpen, ref, closeMenu);
+
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuPos = useMenuPosition(menuOpen, menuRef, ref);
 
   const href = `/${config.slug}`;
   const sheet = SHEET_URLS[config.slug];
@@ -841,7 +877,12 @@ function TrackerCard({ config, isFavorite, onToggleFavorite }: {
         <div className="lp-card-alts">+{alts.length} alt tracker{alts.length > 1 ? 's' : ''}</div>
       )}
       {menuOpen && (
-        <div className="lp-menu" role="menu">
+        <div
+          ref={menuRef}
+          className={menuPos.className}
+          role="menu"
+          style={menuPos.style}
+        >
           <button role="menuitem" onClick={() => { onToggleFavorite(config.slug); setMenuOpen(false); }}>
             <Star size={15} /> {isFavorite ? 'Remove from favorites' : 'Add to favorites'}
           </button>
@@ -1126,6 +1167,8 @@ function UserMenu({ user, isAdmin, onSignOut }: { user: VGUser; isAdmin: boolean
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(open, ref, close);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuPos = useMenuPosition(open, menuRef, ref);
   return (
     <div className="lp-user" ref={ref}>
       <button className="lp-user-btn" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-haspopup="menu" title={user.username}>
@@ -1133,7 +1176,7 @@ function UserMenu({ user, isAdmin, onSignOut }: { user: VGUser; isAdmin: boolean
         <span className="lp-hide-sm">{user.username}</span>
       </button>
       {open && (
-        <div className="lp-menu" role="menu">
+        <div ref={menuRef} className={menuPos.className} role="menu" style={menuPos.style}>
           <a role="menuitem" href={`/u/${encodeURIComponent(user.username)}`}><User size={15} /> Your profile</a>
           {isAdmin && <a role="menuitem" href="/admin"><ShieldCheck size={15} /> Admin</a>}
           <hr />

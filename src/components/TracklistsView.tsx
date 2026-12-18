@@ -3,12 +3,19 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Download, ExternalLink, Play, Pause, Image as ImageIcon, X } from 'lucide-react';
 import { saveAs } from 'file-saver';
 import { Era, Song } from '../types';
-import { isSongNotAvailable, prepareAudioDownload, CUSTOM_IMAGES, ALBUM_RELEASE_DATES, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, sanitizeFilename, runWithConcurrencyLimit } from '../utils';
+import { isSongNotAvailable, prepareAudioDownload, CUSTOM_IMAGES, ERA_MAPPINGS, ALBUM_RELEASE_DATES, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, sanitizeFilename, runWithConcurrencyLimit } from '../utils';
 import { useDownloadManager } from '../DownloadManagerContext';
 import { useSettings } from '../SettingsContext';
 import { CommentButton } from './CommentButton';
 import { makeEntryKey, makeEraKey, baseEraName } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
+
+// The name the rest of the tracker shows an album's era under. Comment keys keep
+// the raw album.era so existing threads stay attached.
+export const shownEra = (era: string): string => {
+  const k = Object.keys(ERA_MAPPINGS).find(m => m.toLowerCase() === era.toLowerCase());
+  return k ? ERA_MAPPINGS[k] : era;
+};
 
 export interface TracklistTrack {
   num: string;
@@ -253,7 +260,7 @@ function AlbumCard({ album, matches, defaultOpen, onPlaySong, currentSong, isPla
         const fetchUrl = await resolveAudioUrl(rawUrl);
         const res = await fetch(fetchUrl);
         if (!res.ok) throw new Error('fetch failed');
-        const artworkUrl = CUSTOM_IMAGES[album.era] || match.era?.image || match.song.image;
+        const artworkUrl = CUSTOM_IMAGES[shownEra(album.era)] || match.era?.image || match.song.image;
         const { blob, ext } = await prepareAudioDownload(await res.blob(), {
           contentType: res.headers.get('content-type') ?? '',
           contentDisposition: res.headers.get('content-disposition') ?? '',
@@ -300,7 +307,7 @@ function AlbumCard({ album, matches, defaultOpen, onPlaySong, currentSong, isPla
         <div className="flex-1 min-w-0">
           <p className="text-white font-semibold text-sm leading-tight truncate">{album.name}</p>
           <p className="text-white/40 text-xs mt-0.5 truncate">
-            {album.era}{album.date ? ` · ${album.date}` : ''}
+            {shownEra(album.era)}{album.date ? ` · ${album.date}` : ''}
           </p>
         </div>
 
@@ -466,7 +473,7 @@ function AlbumCard({ album, matches, defaultOpen, onPlaySong, currentSong, isPla
                       </span>
                     )}
 
-                    {match && match.era.name !== album.era && (
+                    {match && match.era.name !== shownEra(album.era) && (
                       <span className="text-[10px] text-white/20 hidden md:inline truncate max-w-[120px]">
                         {match.era.name}
                       </span>
@@ -552,7 +559,7 @@ export function TracklistsView({ data, legend = [], searchQuery, eras, onPlaySon
   const grouped = useMemo(() => {
     const map = new Map<string, { album: TracklistAlbum; origIdx: number }[]>();
     for (const item of filtered) {
-      const key = item.album.era || 'Unknown';
+      const key = shownEra(item.album.era) || 'Unknown';
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(item);
     }

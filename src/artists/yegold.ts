@@ -111,7 +111,7 @@ export const yegoldConfig: ArtistConfig = {
     "So Help Me God": "https://i.ibb.co/Lz3b2xDD/cell-Image-199908479-13.png",
     "VULTURES 1": "https://i.ibb.co/5hFN28jM/cell-Image-199908479-37.png",
     "Cruel Winter [V2]": "https://i.ibb.co/bjFdyLjv/image-2026-04-28-131805413.png",
-    "Ongoing": "https://i.ibb.co/dwZ4cwmd/image-2026-04-27-185921217.png",
+    "HONESTY SELLS": "/yegold/HonestySells.jpg",
     "DAYTONA": "https://i.ibb.co/1fX0N137/Daytona.jpg",
     "NASIR": "https://a5.mzstatic.com/us/r1000/0/Music125/v4/f9/41/a9/f941a9d4-099d-4b65-484a-e585136ca838/18UMGIM37154.rgb.jpg",
     "K.T.S.E.": "https://i.ibb.co/rfZM2kCp/K-T-S-E.jpg",
@@ -171,7 +171,7 @@ export const yegoldConfig: ArtistConfig = {
     "DONDA 2 [V2]": "04/29/2025",
     "IN A PERFECT WORLD": "06/22/2025",
     "BULLY [V2]": "03/28/2026",
-    "Ongoing": "??/??/????",
+    "HONESTY SELLS": "??/??/????",
   },
 
   // Related tab. DAYTONA/NASIR/K.T.S.E./NEVER STOP are sections of the live
@@ -230,7 +230,7 @@ export const yegoldConfig: ArtistConfig = {
     "DONDA 2 [V2]": "After releasing DONDA 2 via the Stem Player in 2022, Ye would eventually move onto other projects. However, the project never left his mind, with some songs continuing to be considered in the VULTURES era. 2025 would see Ye enter a new era of creative fuel, once again working on multiple projects at once. With plans to release BULLY and CUCK, Ye also spoke of plans to officially release DONDA 2, repeatedly saying he planned to \"re-record\" verses and upload a finished version of the album. The album released in April 2025, with rough mixing and AI vocals.",
     "IN A PERFECT WORLD": "While working on CUCK, Ye was also working on another separate solo project titled IN A PERFECT WORLD. After taking to Twitter in May 2025 to supposedly \"denounce\" his antisemitism, Ye would return to being mostly absent from social media and the public eye, as well as admitting himself and Bianca into a wellness retreat. In late-June, Ye would announce another album name change to IN A PERFECT WORLD, seemingly implying a merger between CUCK and the aformentioned solo album.",
     "BULLY [V2]": "After the release of BULLY V1, Ye confirmed his intention to re-sing the AI on BULLY and stated it was being mixed. The album would see several delays from September 22nd to March 27th, 2026. On January 3rd, preorder options and physicals were posted to yeezy.com alongside an updated tracklist. The YZY team would claim that the album is free of AI vocals, later confirmed when Ye posted a new tracklist to Twitter on March 25th, with the caption \"BULLY ON THE WAY NO AI\". The album would release a day late on March 28th, 2026. gamma. would reveal a deluxe for the album was on the way, with the release date being announced in a Spurs vs. Knicks ad as June 19th, 2026.",
-    "Ongoing": "Multiple inside sources claimed that Ye has been working on a solo project separate from BULLY since the cancellation of CUCK. This was thought to be IN A PERFECT WORLD, but given what we have from that album, it is more than likely a whole separate project. Following his apology to Rabbi Yosef Pinto, Ye also began meeting with collaborators such as Travis Scott and Playboi Carti to apologize to them for his behavior, among others such as Ty Dolla $ign and Kid Cudi. The cover for this era is from the single \"GEMINI SEASON\".",
+    "HONESTY SELLS": "Multiple inside sources claimed that Ye has been working on a solo project separate from BULLY since the cancellation of CUCK. This was thought to be IN A PERFECT WORLD, but given what we have from that album, it is more than likely a whole separate project. Following his apology to Rabbi Yosef Pinto, Ye also began meeting with collaborators such as Travis Scott, Kid Cudi, Ty Dolla $ign, and Playboi Carti to apologize to them for his behavior. The cover for this era is from the single \"OUT OF MY MIND\". On November 29th, 2026, Ye would confirm an updated MIKE DEAN mix of the single would be releasing the following day, confirming the two are on speaking terms again.",
   },
 
   ALBUM_SONG_COUNTS: {},
@@ -243,6 +243,10 @@ export const yegoldConfig: ArtistConfig = {
     "Donda [V1]": "DONDA [V1]",
     "Hitler": "LOVE EVERYONE",
     "DONDA 2": "DONDA 2 [V1]",
+    // The sheet's current era, retitled from "Ongoing" in Dec 2026; other tabs
+    // still file entries under the old name. If the sheet goes back to
+    // "Ongoing", liveEraMeta.ts re-keys this era onto that name by itself.
+    "Ongoing": "HONESTY SELLS",
   },
 
   TAG_MAP: {
