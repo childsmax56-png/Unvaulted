@@ -2,10 +2,11 @@
 // /yedits/<creator> or /yedits/<creator>/<album>. Playback goes through the
 // shared player, so it keeps going when you leave the page.
 import { useState, useEffect, useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Home, Search, X, ShieldCheck, KeyRound } from 'lucide-react';
 import { YeditsAdminPanel } from './components/YeditsAdminPanel';
 import { YEditsView, type ClaimInfo } from './components/YEditsView';
+import { YeditsTrackerView, TRACKER_TABS, type TrackerTab } from './components/YeditsTrackerView';
 import { onAuthChange } from './authEvents';
 import { yeditPath } from './yedits';
 
@@ -155,6 +156,14 @@ export function YeditsPage() {
   const { pathname } = useLocation();
   const path = decodePath(pathname);
   const [searchQuery, setSearchQuery] = useState('');
+  const [params, setParams] = useSearchParams();
+  // /yedits?view=tracker[&tab=others] shows The Ultimate Yedits Tracker.
+  const showTracker = !path && params.get('view') === 'tracker';
+  const trackerTab = (TRACKER_TABS.find(t => t.key === params.get('tab'))?.key ?? 'kanye') as TrackerTab;
+  const setView = (tracker: boolean) => {
+    setSearchQuery('');
+    setParams(tracker ? { view: 'tracker' } : {}, { replace: true });
+  };
 
   const [claims, setClaims] = useState<Record<string, ClaimInfo>>({});
   const [claimTarget, setClaimTarget] = useState<string | null>(null);
@@ -215,8 +224,8 @@ export function YeditsPage() {
               <input
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search yedits"
-                aria-label="Search yedits"
+                placeholder={showTracker ? 'Search tracker' : 'Search yedits'}
+                aria-label={showTracker ? 'Search tracker' : 'Search yedits'}
                 className="w-full min-w-0 bg-transparent py-2 text-sm outline-none"
               />
             </label>
@@ -233,14 +242,36 @@ export function YeditsPage() {
         </div>
       </header>
 
-      <YEditsView
-        searchQuery={searchQuery}
-        path={path}
-        onOpen={open}
-        claims={claims}
-        onClaim={setClaimTarget}
-        isAdmin={isAdmin}
-      />
+      {!path && (
+        <div className="px-4 md:px-8 pt-4 flex gap-1.5">
+          {([['Uploads', false], ['Tracker', true]] as const).map(([label, tracker]) => (
+            <button
+              key={label}
+              onClick={() => setView(tracker)}
+              className={`px-3.5 py-1.5 rounded-full text-sm font-semibold cursor-pointer border ${showTracker === tracker ? 'bg-white text-black border-white' : 'border-white/15 text-white/60 hover:text-white'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showTracker ? (
+        <YeditsTrackerView
+          tab={trackerTab}
+          onTab={t => setParams(t === 'kanye' ? { view: 'tracker' } : { view: 'tracker', tab: t }, { replace: true })}
+          searchQuery={searchQuery}
+        />
+      ) : (
+        <YEditsView
+          searchQuery={searchQuery}
+          path={path}
+          onOpen={open}
+          claims={claims}
+          onClaim={setClaimTarget}
+          isAdmin={isAdmin}
+        />
+      )}
 
       {claimTarget && (
         <ClaimModal profileName={claimTarget} onClose={() => setClaimTarget(null)} />
