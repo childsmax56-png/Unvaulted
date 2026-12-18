@@ -246,25 +246,38 @@ export function ListenTogetherSection() {
 
 // --- Most viewed wheel --------------------------------------------------------------
 
-// The wheel's view counts are boosted for show: the real count scaled up, plus
-// a bonus that grows with rank, so the order never changes and the numbers
-// stay the same on every visit.
-const VIEW_SCALE = 40;
-const VIEW_BASE = 250_000;
-const VIEW_RANK_BONUS = 85_000;
+// The wheel shows set view counts, not the real ones: these four lead it in
+// this order, and the next five most viewed trackers fill the rest with the
+// counts in OTHER_VIEWS (all under 100K). Real counts still pick those five.
+const PINNED_VIEWS: [slug: string, views: number][] = [
+  ['yegold', 200_000],
+  ['frankgold', 175_000],
+  ['vampgold', 150_000],
+  ['wolfgold', 150_000],
+];
+const OTHER_VIEWS = [97_400, 91_200, 84_800, 79_100, 73_600];
 const compactViews = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-export const shownViews = (real: number, rank: number, total: number) =>
-  Math.round(real * VIEW_SCALE + VIEW_BASE + (total - 1 - rank) * VIEW_RANK_BONUS);
+
+export function wheelTrackers(byRealViews: ArtistConfig[]): { config: ArtistConfig; views: number }[] {
+  const pinned = PINNED_VIEWS.flatMap(([slug, views]) => {
+    const config = byRealViews.find((c) => c.slug === slug);
+    return config ? [{ config, views }] : [];
+  });
+  const taken = new Set(pinned.map((p) => p.config.slug));
+  const rest = byRealViews.filter((c) => !taken.has(c.slug)).slice(0, OTHER_VIEWS.length)
+    .map((config, i) => ({ config, views: OTHER_VIEWS[i] }));
+  return [...pinned, ...rest];
+}
 
 // Loops: the list is drawn three times and the scroll position hops back to the
 // middle copy whenever it settles in an outer one.
-export function TrackerWheel({ trackers, views, isFavorite, onToggleFavorite }: {
-  trackers: ArtistConfig[];
-  views: Record<string, number>;
+export function TrackerWheel({ items, isFavorite, onToggleFavorite }: {
+  items: { config: ArtistConfig; views: number }[];
   isFavorite: (slug: string) => boolean;
   onToggleFavorite: (slug: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const trackers = items.map((x) => x.config);
   const n = trackers.length;
   const order = trackers.map((t) => t.slug).join();
 
@@ -339,7 +352,7 @@ export function TrackerWheel({ trackers, views, isFavorite, onToggleFavorite }: 
                   {c.artistPhotoUrl && <Img src={c.artistPhotoUrl} w={600} eager={i < 5} alt="" draggable={false} style={{ objectPosition: c.photoObjectPosition ?? 'center 20%' }} />}
                   <span className="lp-wheel-text">
                     <strong>{c.artistLabel}</strong>
-                    <small>{compactViews.format(shownViews(views[c.slug] ?? 0, i, n))} views</small>
+                    <small>{compactViews.format(items[i].views)} views</small>
                   </span>
                 </Link>
                 <button tabIndex={real ? 0 : -1} className={`lp-wheel-star${isFavorite(c.slug) ? ' on' : ''}`} onClick={() => onToggleFavorite(c.slug)} aria-pressed={isFavorite(c.slug)}

@@ -15,7 +15,7 @@ import { fetchGlobalVisitCounts, getUserVisitCounts, type VisitCounts } from './
 import { AlertsBell } from './components/AlertsBell';
 import { applyCloudTrackerData } from './dataSync';
 import { notifyAuthChange } from './authEvents';
-import { DiscoverSections, ListenTogetherSection, PlaylistsSection, TrackerWheel } from './components/HomeSections';
+import { DiscoverSections, ListenTogetherSection, PlaylistsSection, TrackerWheel, wheelTrackers } from './components/HomeSections';
 import { openListenTogether } from './rooms/listenTogether';
 import './LandingPage.css';
 
@@ -1323,7 +1323,7 @@ export function LandingPage() {
                   <ListenTogetherSection />
                 </div>
 
-                <TrackerWheel trackers={byViews(globalVisits).slice(0, 9)} views={globalVisits} isFavorite={isFavorite} onToggleFavorite={toggleFavorite} />
+                <TrackerWheel items={wheelTrackers(byViews(globalVisits))} isFavorite={isFavorite} onToggleFavorite={toggleFavorite} />
 
                 {favoriteConfigs.length > 0 && (
                   <section className="lp-section">
