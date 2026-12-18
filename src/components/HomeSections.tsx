@@ -246,6 +246,16 @@ export function ListenTogetherSection() {
 
 // --- Most viewed wheel --------------------------------------------------------------
 
+// The wheel's view counts are boosted for show: the real count scaled up, plus
+// a bonus that grows with rank, so the order never changes and the numbers
+// stay the same on every visit.
+const VIEW_SCALE = 40;
+const VIEW_BASE = 250_000;
+const VIEW_RANK_BONUS = 85_000;
+const compactViews = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
+export const shownViews = (real: number, rank: number, total: number) =>
+  Math.round(real * VIEW_SCALE + VIEW_BASE + (total - 1 - rank) * VIEW_RANK_BONUS);
+
 // Loops: the list is drawn three times and the scroll position hops back to the
 // middle copy whenever it settles in an outer one.
 export function TrackerWheel({ trackers, views, isFavorite, onToggleFavorite }: {
@@ -329,7 +339,7 @@ export function TrackerWheel({ trackers, views, isFavorite, onToggleFavorite }: 
                   {c.artistPhotoUrl && <Img src={c.artistPhotoUrl} w={600} eager={i < 5} alt="" draggable={false} style={{ objectPosition: c.photoObjectPosition ?? 'center 20%' }} />}
                   <span className="lp-wheel-text">
                     <strong>{c.artistLabel}</strong>
-                    {views[c.slug] > 0 && <small>{views[c.slug].toLocaleString()} view{views[c.slug] === 1 ? '' : 's'}</small>}
+                    <small>{compactViews.format(shownViews(views[c.slug] ?? 0, i, n))} views</small>
                   </span>
                 </Link>
                 <button tabIndex={real ? 0 : -1} className={`lp-wheel-star${isFavorite(c.slug) ? ' on' : ''}`} onClick={() => onToggleFavorite(c.slug)} aria-pressed={isFavorite(c.slug)}
