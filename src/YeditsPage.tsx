@@ -157,9 +157,16 @@ export function YeditsPage() {
   const path = decodePath(pathname);
   const [searchQuery, setSearchQuery] = useState('');
   const [params, setParams] = useSearchParams();
-  // /yedits?view=tracker[&tab=others] shows The Ultimate Yedits Tracker.
+  // /yedits?view=tracker[&tab=others][&comp=<id>] shows The Ultimate Yedits
+  // Tracker, or one of its comps.
   const showTracker = !path && params.get('view') === 'tracker';
   const trackerTab = (TRACKER_TABS.find(t => t.key === params.get('tab'))?.key ?? 'kanye') as TrackerTab;
+  const trackerComp = showTracker ? params.get('comp') : null;
+  const trackerParams = (tab: TrackerTab, comp: string | null) => ({
+    view: 'tracker',
+    ...(tab !== 'kanye' ? { tab } : {}),
+    ...(comp ? { comp } : {}),
+  });
   const setView = (tracker: boolean) => {
     setSearchQuery('');
     setParams(tracker ? { view: 'tracker' } : {}, { replace: true });
@@ -242,7 +249,7 @@ export function YeditsPage() {
         </div>
       </header>
 
-      {!path && (
+      {!path && !trackerComp && (
         <div className="px-4 md:px-8 pt-4 flex gap-1.5">
           {([['Uploads', false], ['Tracker', true]] as const).map(([label, tracker]) => (
             <button
@@ -259,7 +266,15 @@ export function YeditsPage() {
       {showTracker ? (
         <YeditsTrackerView
           tab={trackerTab}
-          onTab={t => setParams(t === 'kanye' ? { view: 'tracker' } : { view: 'tracker', tab: t }, { replace: true })}
+          onTab={t => setParams(trackerParams(t, null), { replace: true })}
+          compId={trackerComp}
+          // Opening a comp is a new history entry, so Back returns to the grid.
+          onComp={id => {
+            if (id) { setSearchQuery(''); setParams(trackerParams(trackerTab, id)); }
+            // Opened from a shared link: there is no grid entry to go back to.
+            else if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+            else setParams(trackerParams(trackerTab, null), { replace: true });
+          }}
           searchQuery={searchQuery}
         />
       ) : (
