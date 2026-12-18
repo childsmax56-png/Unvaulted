@@ -2,7 +2,9 @@
 // comps (see functions/api/yedits-tracker.ts), grouped by era, with filters and
 // the sheet's own download / streaming links.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Download, ExternalLink, Headphones, ChevronDown, Loader2, Info } from 'lucide-react';
+import { Download, ExternalLink, Headphones, ChevronDown, Loader2, Info, Play, Pause, ListMusic } from 'lucide-react';
+import * as audioStore from '../player/audioStore';
+import { albumSource, albumSongs, loadAlbum, type Album, type AlbumSource } from '../trackerAlbum';
 
 interface TrackerLink { label: string; url: string }
 
@@ -71,19 +73,87 @@ function LinkRow({ icon, links }: { icon: ReactNode; links: TrackerLink[] }) {
   );
 }
 
+const SOURCE_LABEL: Record<AlbumSource['kind'], string> = { drive: 'Drive', pixeldrain: 'Pixeldrain', mega: 'MEGA' };
+
+// Play button + tracklist for a comp whose download folder the site can read.
+function useCompPlayer(comp: TrackerComp, source: AlbumSource | null) {
+  const [album, setAlbum] = useState<Album | null>(null);
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [error, setError] = useState('');
+  const [currentSong] = audioStore.usePlayerField('currentSong');
+  const [isPlaying] = audioStore.usePlayerField('isPlaying');
+  const [starting, setStarting] = useState<number | null>(null);
+
+  const load = async (): Promise<Album | null> => {
+    if (album) return album;
+    if (!source) return null;
+    setState('loading');
+    try {
+      const a = await loadAlbum(source);
+      if (!a.tracks.length) throw new Error('No playable audio in this folder');
+      setAlbum(a);
+      setState('idle');
+      return a;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setState('error');
+      return null;
+    }
+  };
+
+  const urls = new Set(album?.tracks.map(t => t.url));
+  const activeUrl = currentSong?.url && urls.has(currentSong.url) ? currentSong.url : null;
+
+  const playFrom = async (index: number) => {
+    const a = await load();
+    if (!a) return;
+    setStarting(index);
+    try {
+      const { songs, era } = albumSongs(comp, a);
+      audioStore.setState({ isShuffle: false });
+      await audioStore.playSongList(songs, index, era);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setState('error');
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  const toggle = () => {
+    if (activeUrl) audioStore.togglePlay();
+    else void playFrom(0);
+  };
+
+  return { album, state, error, load, playFrom, toggle, activeUrl, playing: !!activeUrl && isPlaying, busy: state === 'loading' || starting !== null, starting };
+}
+
 function CompCard({ comp, nested = false }: { comp: TrackerComp; nested?: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
+  const [showTracks, setShowTracks] = useState(false);
+  const source = useMemo(() => albumSource(comp), [comp]);
+  const p = useCompPlayer(comp, source);
   const meta = [comp.creators.replace(/\n/g, ' '), comp.date, comp.length, comp.tracks].filter(Boolean);
 
   return (
     <div className={`min-w-0 ${nested ? 'pt-3 mt-3 border-t border-white/5' : 'p-3 rounded-xl bg-white/[0.03] border border-white/[0.07]'}`}>
       <div className="flex gap-3">
-        {comp.image ? (
-          <img src={comp.image} alt="" loading="lazy" className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg object-cover bg-white/5 shrink-0" />
-        ) : (
-          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg bg-white/5 shrink-0" />
-        )}
+        <div className="relative w-16 h-16 sm:w-20 sm:h-20 shrink-0 group">
+          {comp.image
+            ? <img src={comp.image} alt="" loading="lazy" className="w-full h-full rounded-lg object-cover bg-white/5" />
+            : <div className="w-full h-full rounded-lg bg-white/5" />}
+          {source && (
+            <button
+              onClick={p.toggle}
+              aria-label={p.playing ? `Pause ${comp.name}` : `Play ${comp.name}`}
+              title={`Play from ${SOURCE_LABEL[source.kind]}`}
+              className={`absolute inset-0 m-auto w-10 h-10 rounded-full flex items-center justify-center bg-[var(--theme-color)] text-black shadow-lg cursor-pointer transition-opacity ${p.activeUrl || p.busy ? 'opacity-100' : 'opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100'}`}
+            >
+              {p.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : p.playing ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+            </button>
+          )}
+        </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="font-bold text-[15px] leading-tight break-words min-w-0">
@@ -111,6 +181,43 @@ function CompCard({ comp, nested = false }: { comp: TrackerComp; nested?: boolea
             <LinkRow icon={<Headphones className="w-3.5 h-3.5" />} links={comp.streaming} />
             <LinkRow icon={<ExternalLink className="w-3.5 h-3.5" />} links={[...comp.other, ...comp.reviews]} />
           </div>
+          {source && (
+            <button
+              onClick={() => { setShowTracks(v => !v); if (!showTracks) void p.load(); }}
+              className="mt-2 flex items-center gap-1 text-xs text-white/45 hover:text-white cursor-pointer"
+            >
+              <ListMusic className="w-3.5 h-3.5" />
+              {showTracks ? 'Hide tracklist' : 'Tracklist'}
+              <span className="text-white/25">· {SOURCE_LABEL[source.kind]}</span>
+            </button>
+          )}
+          {p.state === 'error' && <p className="mt-1.5 text-xs text-red-400/90">Couldn't play this comp: {p.error}</p>}
+          {showTracks && p.state === 'loading' && !p.album && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-white/40"><Loader2 className="w-3 h-3 animate-spin" /> Reading the folder…</p>
+          )}
+          {showTracks && p.album && (
+            <ol className="mt-1.5 -mx-1">
+              {p.album.tracks.map((t, i) => {
+                const active = p.activeUrl === t.url;
+                return (
+                  <li key={t.url}>
+                    <button
+                      onClick={() => active ? audioStore.togglePlay() : void p.playFrom(i)}
+                      className={`w-full flex items-center gap-2 px-1 py-1 rounded text-left text-[13px] hover:bg-white/5 cursor-pointer ${active ? 'text-[var(--theme-color)]' : 'text-white/75'}`}
+                    >
+                      <span className="w-5 text-right text-[11px] text-white/30 shrink-0">
+                        {p.starting === i ? <Loader2 className="w-3 h-3 animate-spin inline" /> : i + 1}
+                      </span>
+                      <span className="truncate">{t.title}</span>
+                    </button>
+                  </li>
+                );
+              })}
+              {source?.kind === 'mega' && (
+                <li className="px-1 pt-1 text-[11px] text-white/30">MEGA tracks download fully before they start.</li>
+              )}
+            </ol>
+          )}
           {comp.versions.length > 0 && (
             <button
               onClick={() => setShowVersions(v => !v)}

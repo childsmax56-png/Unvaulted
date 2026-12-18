@@ -14,6 +14,7 @@
 // and controllable on routes where App is not mounted (e.g. the landing page).
 
 import axios from 'axios';
+import { isMegaTrackUrl, megaTrackBlobUrl } from './megaStream';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Song, Era } from '../types';
 import { parseArtistFromSong } from '../lastfm';
@@ -391,7 +392,9 @@ export async function pillowsStreamUrl(id: string): Promise<string> {
 }
 
 export async function resolveStreamUrl(rawUrl: string): Promise<string> {
-  if (rawUrl.includes('imgur.gg/f/')) {
+  if (isMegaTrackUrl(rawUrl)) {
+    return megaTrackBlobUrl(rawUrl);
+  } else if (rawUrl.includes('imgur.gg/f/')) {
     const id = rawUrl.split('/f/')[1];
     const host = new URL(rawUrl).host;
     const res = await axios.get(`https://${host}/api/file/${id}`);
@@ -418,6 +421,7 @@ export async function resolveStreamUrl(rawUrl: string): Promise<string> {
 export function isDirectlyPlayableAudio(rawUrl: string): boolean {
   if (isChallengeGatedAudioHost(rawUrl)) return false;
   return (
+    isMegaTrackUrl(rawUrl) ||
     rawUrl.includes('pillows.su/f/') ||
     rawUrl.includes('pillowcase.su/f/') ||
     rawUrl.includes('imgur.gg/f/') ||
