@@ -13,11 +13,24 @@ import { fetchSheetRowImages } from './[artist]/_htmlview';
 // and "↳ V1:" rows are attached to the comp above them as older versions.
 //
 // Results are cached at the edge for CACHE_TTL; ?fresh=1 skips the cache.
+//
+// Backups, in case the sheet is taken down or its layout breaks the parser:
+//   1. every good read is saved to R2 (ARCHIVE_PREFIX/<tab>.json), and
+//   2. a snapshot is committed at public/yedits-tracker/<tab>.json
+//      (refresh it with scripts/snapshot-yedits-tracker.sh).
+// When the live read fails, or returns far fewer comps than the last good copy,
+// the newest of those is served instead with `archived: true`. Cover art keeps
+// working from /api/sheet-image's own R2 copies.
 
 const SHEET_ID = '1MdctAOsxpwyWg1diN1DLvKiAJuFRaa01tT_tCovu1zA';
 const TRACKER_SHEET_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}`;
 const CACHE_TTL = 30 * 60;
 const IMAGE_WIDTH = 300;
+const ARCHIVE_TTL = 5 * 60;
+const ARCHIVE_PREFIX = 'yedits-tracker';
+// A live read with fewer comps than this share of the last good copy is taken
+// as the parser misreading a changed layout, not the editors deleting comps.
+const MIN_SHARE = 0.6;
 
 const TABS: Record<string, { gid: string; title: string; artist: string }> = {
   kanye: { gid: '434995933', title: 'Kanye Comps', artist: 'Kanye West' },
@@ -67,6 +80,9 @@ export interface TrackerResponse {
   title: string;
   sheetUrl: string;
   updatedAt: number;
+  // Set when this is a saved copy because the live sheet couldn't be read.
+  archived?: boolean;
+  archiveReason?: string;
   comps: TrackerComp[];
 }
 
@@ -236,6 +252,26 @@ function buildComps(rows: Row[], images: Map<number, { images: string[] }>, defa
   return comps;
 }
 
+const compKey = (c: TrackerComp) => `${c.era}\u0000${c.name}\u0000${c.creators}`;
+
+async function loadArchive(env: Env, origin: string, tabKey: string): Promise<TrackerResponse | null> {
+  const copies: TrackerResponse[] = [];
+  try {
+    const obj = await env.YEDITS_BUCKET?.get(`${ARCHIVE_PREFIX}/${tabKey}.json`);
+    if (obj) copies.push(await obj.json() as TrackerResponse);
+  } catch { /* fall through to the snapshot */ }
+  try {
+    const res = await fetch(`${origin}/yedits-tracker/${tabKey}.json`);
+    if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) copies.push(await res.json() as TrackerResponse);
+  } catch { /* no snapshot */ }
+  return copies.filter(c => c.comps?.length).sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}
+
+const json = (body: unknown, maxAge: number, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${maxAge}` },
+});
+
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
   const tabKey = url.searchParams.get('tab') ?? 'kanye';
@@ -248,24 +284,49 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     if (hit) return hit;
   }
 
+  const archivePromise = loadArchive(context.env, url.origin, tabKey);
+  let reason: string;
   try {
     const [rows, images] = await Promise.all([
       readRows(tab.gid),
       fetchSheetRowImages(SHEET_ID, tab.gid, { width: IMAGE_WIDTH }).catch(() => new Map()),
     ]);
+    const comps = buildComps(rows, images, tab.artist);
+    const archive = await archivePromise;
+    const floor = Math.ceil((archive?.comps.length ?? 0) * MIN_SHARE);
+    if (!comps.length || comps.length < floor) {
+      throw new Error(`Live sheet gave ${comps.length} comps, expected at least ${floor}`);
+    }
+    // Art comes from a second read of the view; if only that failed, keep the
+    // covers from the last good copy.
+    if (!images.size && archive) {
+      const art = new Map(archive.comps.map(c => [compKey(c), c.image]));
+      for (const c of comps) c.image ??= art.get(compKey(c));
+    }
     const body: TrackerResponse = {
       tab: tabKey,
       title: tab.title,
       sheetUrl: `${TRACKER_SHEET_URL}/edit#gid=${tab.gid}`,
       updatedAt: Date.now(),
-      comps: buildComps(rows, images, tab.artist),
+      comps,
     };
-    const res = new Response(JSON.stringify(body), {
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${CACHE_TTL}` },
-    });
-    context.waitUntil(caches.default.put(cacheKey, res.clone()));
+    const text = JSON.stringify(body);
+    const res = json(body, CACHE_TTL);
+    context.waitUntil(Promise.all([
+      caches.default.put(cacheKey, res.clone()),
+      context.env.YEDITS_BUCKET?.put(`${ARCHIVE_PREFIX}/${tabKey}.json`, text, {
+        httpMetadata: { contentType: 'application/json' },
+        customMetadata: { comps: String(comps.length) },
+      }),
+    ]));
     return res;
   } catch (err) {
-    return Response.json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 });
+    reason = err instanceof Error ? err.message : String(err);
   }
+
+  const archive = await archivePromise;
+  if (!archive) return Response.json({ error: reason }, { status: 502 });
+  const res = json({ ...archive, archived: true, archiveReason: reason }, ARCHIVE_TTL);
+  context.waitUntil(caches.default.put(cacheKey, res.clone()));
+  return res;
 };

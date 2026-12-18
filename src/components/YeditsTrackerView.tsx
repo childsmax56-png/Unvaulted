@@ -28,7 +28,7 @@ interface TrackerComp {
   versions: TrackerComp[];
 }
 
-interface TrackerResponse { tab: string; title: string; sheetUrl: string; comps: TrackerComp[] }
+interface TrackerResponse { tab: string; title: string; sheetUrl: string; updatedAt: number; archived?: boolean; comps: TrackerComp[] }
 
 export const TRACKER_TABS = [
   { key: 'kanye', label: 'Kanye' },
@@ -230,6 +230,11 @@ export function YeditsTrackerView({ tab, onTab, searchQuery }: { tab: TrackerTab
         {data && <span className="ml-auto text-xs text-white/35">{filtered.length} of {comps.length} comps</span>}
       </div>
 
+      {data?.archived && (
+        <p className="mb-4 text-xs text-amber-300/80">
+          The live tracker couldn't be read, so this is a saved copy from {new Date(data.updatedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}. Some links may be out of date.
+        </p>
+      )}
       {error && <p className="text-sm text-red-400">Couldn't load the tracker: {error}</p>}
       {!data && !error && (
         <div className="flex items-center gap-2 text-white/50 text-sm py-10 justify-center">
