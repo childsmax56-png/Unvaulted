@@ -274,12 +274,19 @@ const json = (body: unknown, maxAge: number, status = 200) => new Response(JSON.
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
+  if (url.searchParams.has('home')) return homeResponse(context);
   const tabKey = url.searchParams.get('tab') ?? 'kanye';
-  const tab = TABS[tabKey];
-  if (!tab) return Response.json({ error: 'Unknown tab' }, { status: 400 });
+  if (!TABS[tabKey]) return Response.json({ error: 'Unknown tab' }, { status: 400 });
+  return tabResponse(context, tabKey, url.searchParams.get('fresh') === '1');
+};
 
+type Ctx = Parameters<PagesFunction<Env>>[0];
+
+async function tabResponse(context: Ctx, tabKey: string, fresh: boolean): Promise<Response> {
+  const url = new URL(context.request.url);
+  const tab = TABS[tabKey];
   const cacheKey = new Request(`https://yedits-tracker.cache/${tabKey}`);
-  if (url.searchParams.get('fresh') !== '1') {
+  if (!fresh) {
     const hit = await caches.default.match(cacheKey);
     if (hit) return hit;
   }
@@ -329,4 +336,83 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const res = json({ ...archive, archived: true, archiveReason: reason }, ARCHIVE_TTL);
   context.waitUntil(caches.default.put(cacheKey, res.clone()));
   return res;
-};
+}
+
+// GET /api/yedits-tracker?home[&fresh=1] — a short pick for the homepage: the newest
+// comps across the Kanye and other-artists tabs, then the sheet's highlighted
+// ones (Definitive, Best of, …), with only what a cover tile needs.
+interface HomeComp {
+  id: string;
+  tab: string;
+  name: string;
+  artist: string;
+  creators: string;
+  date: string;
+  tracks: string;
+  badges: string[];
+  image?: string;
+}
+
+const HOME_TABS = ['kanye', 'others'];
+const HOME_NEWEST = 16;
+const HOME_HIGHLIGHTS = 16;
+const HIGHLIGHT_ORDER = ['Definitive', 'Best of', 'Special', 'Unique', 'Underrated'];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// "Jun 2025" → a sortable month number; undated or mistyped (future) dates → 0.
+function compMonth(date: string, now = new Date()): number {
+  const m = /^([a-z]{3})[a-z]*\.?\s+(\d{4})$/i.exec(date.trim());
+  if (!m) return 0;
+  const month = MONTHS.indexOf(m[1].toLowerCase());
+  if (month < 0) return 0;
+  const value = +m[2] * 12 + month;
+  return value > now.getFullYear() * 12 + now.getMonth() ? 0 : value;
+}
+
+function pickHomeComps(tabs: { tab: string; comps: TrackerComp[] }[], now = new Date()): HomeComp[] {
+  const all = tabs.flatMap(({ tab, comps }) => comps
+    .filter(c => c.name && c.image && !c.badges.includes('Link needed'))
+    .map(c => ({ c, tab, month: compMonth(c.date, now) })));
+  const slim = ({ c, tab }: typeof all[number]): HomeComp => ({
+    id: c.id, tab, name: c.name, artist: c.artist, creators: c.creators.split('\n')[0].trim(),
+    date: c.date, tracks: c.tracks, badges: c.badges, image: c.image,
+  });
+  const newest = all.filter(x => x.month).sort((a, b) => b.month - a.month).slice(0, HOME_NEWEST);
+  const taken = new Set(newest.map(x => `${x.tab}:${x.c.id}`));
+  const rank = (b: string[]) => {
+    const i = HIGHLIGHT_ORDER.findIndex(h => b.includes(h));
+    return i < 0 ? HIGHLIGHT_ORDER.length : i;
+  };
+  // Each tab gets its share of highlights (the other-artists tab is undated, so
+  // it never makes the newest list), taking turns.
+  const per = Math.ceil(HOME_HIGHLIGHTS / tabs.length);
+  const byTab = tabs.map(({ tab }) => all
+    .filter(x => x.tab === tab && !taken.has(`${x.tab}:${x.c.id}`) && rank(x.c.badges) < HIGHLIGHT_ORDER.length)
+    .sort((a, b) => rank(a.c.badges) - rank(b.c.badges) || b.month - a.month)
+    .slice(0, per));
+  const highlights: typeof all = [];
+  for (let i = 0; i < per; i++) for (const list of byTab) if (list[i]) highlights.push(list[i]);
+  return [...newest, ...highlights].map(slim);
+}
+
+async function homeResponse(context: Ctx): Promise<Response> {
+  const cacheKey = new Request('https://yedits-tracker.cache/home');
+  if (new URL(context.request.url).searchParams.get('fresh') !== '1') {
+    const hit = await caches.default.match(cacheKey);
+    if (hit) return hit;
+  }
+  const tabs = await Promise.all(HOME_TABS.map(async tab => {
+    try {
+      const res = await tabResponse(context, tab, false);
+      if (!res.ok) return null;
+      const body = await res.json() as TrackerResponse;
+      return { tab, comps: body.comps ?? [], archived: !!body.archived };
+    } catch { return null; }
+  }));
+  const ok = tabs.filter((t): t is NonNullable<typeof t> => !!t);
+  if (!ok.length) return Response.json({ error: 'The yedits tracker could not be read' }, { status: 502 });
+  const short = ok.some(t => t.archived) || ok.length < HOME_TABS.length;
+  const res = json({ comps: pickHomeComps(ok) }, short ? ARCHIVE_TTL : CACHE_TTL);
+  context.waitUntil(caches.default.put(cacheKey, res.clone()));
+  return res;
+}

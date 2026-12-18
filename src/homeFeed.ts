@@ -15,6 +15,10 @@ export interface RecentYedit {
   image?: string;
   tracks: number;
   updatedAt: number;
+  // Comps from the Ultimate Yedits Tracker open their tracker page instead.
+  href?: string;
+  // Short line under the creator, e.g. "Definitive" or "Jun 2025".
+  note?: string;
 }
 
 export type FeedItem =
@@ -167,6 +171,42 @@ async function loadLeaks(taste: Taste): Promise<FeedItem[]> {
 export async function loadRecentYedits(): Promise<RecentYedit[]> {
   const data = await getJson<{ albums?: RecentYedit[] }>('/api/yedits?recent=24');
   return data?.albums ?? [];
+}
+
+interface TrackerHomeComp {
+  id: string; tab: string; name: string; artist: string; creators: string;
+  date: string; tracks: string; badges: string[]; image?: string;
+}
+
+export const trackerCompPath = (tab: string, id: string) =>
+  `/yedits?view=tracker${tab === 'kanye' ? '' : `&tab=${encodeURIComponent(tab)}`}&comp=${encodeURIComponent(id)}`;
+
+// The Ultimate Yedits Tracker's newest and highlighted comps, newest first.
+export async function loadTrackerYedits(): Promise<RecentYedit[]> {
+  const data = await getJson<{ comps?: TrackerHomeComp[] }>('/api/yedits-tracker?home=1');
+  return (data?.comps ?? []).map((c) => {
+    const badge = ['Definitive', 'Best of', 'Special', 'Unique', 'Underrated'].find((b) => c.badges.includes(b));
+    return {
+      folderPath: `tracker:${c.tab}:${c.id}`,
+      href: trackerCompPath(c.tab, c.id),
+      name: c.name,
+      creator: [c.tab === 'others' ? c.artist : '', c.creators].filter(Boolean).join(' · '),
+      image: c.image,
+      tracks: parseInt(c.tracks, 10) || 0,
+      updatedAt: 0,
+      note: badge ?? (c.date || undefined),
+    };
+  });
+}
+
+// Uploads from people here and comps off the tracker, taking turns.
+export function interleave<T>(a: T[], b: T[]): T[] {
+  const out: T[] = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i < a.length) out.push(a[i]);
+    if (i < b.length) out.push(b[i]);
+  }
+  return out;
 }
 
 export interface FeedSources { leaks: FeedItem[]; picks: FeedItem[]; yedits: FeedItem[] }

@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Heart, ListMusic, Pause, Play, Plus, Star, Users } from 'lucide-react';
 import type { ArtistConfig } from '../artists/types';
 import { FAVORITES_ID, useGlobalPlaylists } from '../GlobalPlaylistContext';
-import { displayTitle, loadHomeFeed, loadRecentYedits, mixFeed, type FeedItem, type FeedSources, type RecentYedit } from '../homeFeed';
+import { displayTitle, interleave, loadHomeFeed, loadRecentYedits, loadTrackerYedits, mixFeed, type FeedItem, type FeedSources, type RecentYedit } from '../homeFeed';
 import * as audioStore from '../player/audioStore';
 import type { RecSong } from '../recommendations';
 import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
@@ -76,14 +76,16 @@ function SongTile({ song, onPlay }: { song: RecSong; onPlay: () => void }) {
 }
 
 function YeditTile({ yedit, why }: { yedit: RecentYedit; why?: string }) {
+  const to = yedit.href ?? yeditPath(yedit.folderPath);
+  const tracks = yedit.tracks ? `${yedit.tracks} track${yedit.tracks === 1 ? '' : 's'}` : '';
   return (
     <div className="lp-tile" role="listitem">
-      <Link className="lp-tile-img" to={yeditPath(yedit.folderPath)} aria-label={yedit.name}>
+      <Link className="lp-tile-img" to={to} aria-label={yedit.name}>
         {yedit.image ? <Img src={yedit.image} w={400} alt="" /> : <span className="lp-tile-fallback">{yedit.name}</span>}
       </Link>
-      <Link className="lp-tile-title" to={yeditPath(yedit.folderPath)} title={yedit.name}>{yedit.name}</Link>
+      <Link className="lp-tile-title" to={to} title={yedit.name}>{yedit.name}</Link>
       <div className="lp-tile-sub">{yedit.creator}</div>
-      <div className="lp-tile-why">{why ?? `${yedit.tracks} track${yedit.tracks === 1 ? '' : 's'}`}</div>
+      <div className="lp-tile-why">{why ?? ([yedit.note, tracks].filter(Boolean).join(' · ') || 'Yedit')}</div>
     </div>
   );
 }
@@ -114,7 +116,8 @@ export function DiscoverSections({ favorites, popular, onSignIn, signedIn }: {
   useEffect(() => {
     let live = true;
     const timer = window.setTimeout(() => setWaited(true), 3000);
-    const recent = loadRecentYedits();
+    // Both sources settle (empty on failure), so the rail shows whichever loads.
+    const recent = Promise.all([loadRecentYedits(), loadTrackerYedits()]).then(([own, tracker]) => interleave(own, tracker));
     void recent.then((list) => { if (live) setYedits(list); });
     void loadHomeFeed(favoritesRef.current, popular, recent, (part) => { if (live) setSrc((s) => ({ ...s, ...part })); })
       .finally(() => { if (live) setDone(true); });
@@ -154,7 +157,7 @@ export function DiscoverSections({ favorites, popular, onSignIn, signedIn }: {
         ) : (
           <Rail label="Recommendations" key={filter}>
             {items.length === 0 ? <Skeletons /> : items.map((x) => (x.kind === 'yedit'
-              ? <YeditTile key={x.key} yedit={x.yedit} why="New yedit" />
+              ? <YeditTile key={x.key} yedit={x.yedit} why={x.yedit.href ? `Yedits tracker${x.yedit.note ? ` · ${x.yedit.note}` : ''}` : 'New yedit'} />
               : <SongTile key={x.key} song={x.song} onPlay={() => play(x.song)} />))}
           </Rail>
         )}
@@ -163,11 +166,12 @@ export function DiscoverSections({ favorites, popular, onSignIn, signedIn }: {
       <section className="lp-section" aria-label="Yedits">
         <div className="lp-section-head">
           <h2>Yedits</h2>
-          <span className="lp-section-sub lp-hide-sm">Edits and comps from people here</span>
+          <span className="lp-section-sub lp-hide-sm">Comps from people here and the Ultimate Yedits Tracker</span>
           <div className="lp-section-right lp-head-links">
             {signedIn
               ? <Link to="/yedits?new=1"><Plus size={14} /> Make one</Link>
               : <button onClick={onSignIn}><Plus size={14} /> Make one</button>}
+            <Link to="/yedits?view=tracker">Yedits tracker</Link>
             <Link to="/yedits">See all <ArrowRight size={14} /></Link>
           </div>
         </div>
