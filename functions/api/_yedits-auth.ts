@@ -56,9 +56,12 @@ export async function checkOwnerOrClaim(token: string, creatorName: string, env:
   if (!user) return false;
 
   if (isOwnerEmail(user.email)) return true;
-  if (user.username.toLowerCase() === creatorName.toLowerCase()) return true;
-
   if (await isYeditsAdmin(env.DB, user.id, user.email)) return true;
+  // Avatars, community images, sheet images and change snapshots share the
+  // bucket. A member whose username or claim matches one of those folders must
+  // not be able to replace or delete other people's files in it.
+  if (isSiteFolder(creatorName)) return false;
+  if (user.username.toLowerCase() === creatorName.toLowerCase()) return true;
 
   const claim = await env.DB.prepare(
     `SELECT user_id FROM yeditsgold_claims WHERE profile_name = ? AND status = 'approved' AND user_id = ?`
@@ -98,6 +101,13 @@ export async function authorizeCreator(
   // username isn't up for grabs either.
   const member = await env.DB.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').bind(creatorName).first();
   if (member) return { error: `“${creatorName}” is another member’s username. Use a different name.`, status: 403 };
+  // Uploads from before claims existed have a folder but no claim. That creator
+  // isn't up for grabs either: the first uploader would get edit and delete
+  // rights over all of it. The rightful owner can submit a claim.
+  const existing = await env.YEDITS_BUCKET.list({ prefix: `${creatorName}/`, limit: 1 });
+  if (existing.objects.length > 0) {
+    return { error: `“${creatorName}” already has uploads. If it’s yours, claim the profile; otherwise use another name.`, status: 403 };
+  }
   await env.DB.prepare(
     `INSERT INTO yeditsgold_claims (id, profile_name, user_id, username, email, status, claimed_at)
      VALUES (?, ?, ?, ?, ?, 'approved', ?)`

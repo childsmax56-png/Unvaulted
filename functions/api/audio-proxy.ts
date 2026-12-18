@@ -1,3 +1,5 @@
+import { isMediaType, hardenMediaHeaders } from './_safeMedia';
+
 const ALLOWED_HOSTS = [
   'api.pillows.su',
   'drive.google.com',
@@ -89,13 +91,15 @@ async function fetchDrive(id: string, range: string | null, method: string): Pro
 }
 
 function buildResponseHeaders(upstream: Response): Headers {
-  const headers = new Headers(CORS);
+  const headers = hardenMediaHeaders(new Headers(CORS));
   headers.set('Accept-Ranges', 'bytes');
 
   const ext = filenameExt(upstream.headers.get('content-disposition'));
   const upstreamType = upstream.headers.get('content-type') ?? '';
   let contentType = upstreamType;
-  if (!contentType || contentType === 'application/octet-stream' || contentType.includes('text/html')) {
+  // Anything that isn't media (octet-stream from Drive, an HTML error page, or
+  // a host serving SVG/HTML on purpose) gets an audio type instead.
+  if (!isMediaType(contentType)) {
     contentType = (ext && EXT_MIME[ext]) || 'audio/mpeg';
   }
   headers.set('Content-Type', contentType);

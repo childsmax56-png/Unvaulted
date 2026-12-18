@@ -1,6 +1,7 @@
 import { AwsClient } from 'aws4fetch';
 import { authorizeCreator } from './_yedits-auth';
 import { sanitizeSegment } from './_yedits-meta';
+import { isMediaType, isRasterImageType, baseType } from './_safeMedia';
 
 interface FileSpec {
   name: string;
@@ -48,11 +49,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     aac: 'audio/aac', aiff: 'audio/aiff', aif: 'audio/aiff', wma: 'audio/x-ms-wma',
     png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
   };
+  // Only media types are handed out: the file is served back from our origin
+  // as this type (yedits-file.ts), and HTML/SVG there could run script.
   const contentTypeFor = (name: string, provided: string, fallback: string) => {
-    if (provided) return provided;
+    const ok = fallback.startsWith('image/') ? isRasterImageType : isMediaType;
+    if (ok(provided)) return baseType(provided);
     const dot = name.lastIndexOf('.');
     const ext = dot > -1 ? name.slice(dot + 1).toLowerCase() : '';
-    return MIME_BY_EXT[ext] ?? fallback;
+    const byExt = MIME_BY_EXT[ext];
+    return byExt && ok(byExt) ? byExt : fallback;
   };
 
   const creatorDir = sanitize(creator);

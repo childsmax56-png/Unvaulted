@@ -1,3 +1,5 @@
+import { servableType, hardenMediaHeaders } from './_safeMedia';
+
 // Resolves a krakenfiles.com/view/<id>/file.html page to its direct CDN
 // media URL and streams the file back, mirroring the pattern used by
 // audio-proxy.ts for other hosts that require server-side resolution.
@@ -43,7 +45,7 @@ export const onRequestGet: PagesFunction = async (context) => {
     const html = await pageRes.text();
 
     if (debug) {
-      return new Response(html, { headers: { 'Content-Type': 'text/plain' } });
+      return new Response(html, { headers: hardenMediaHeaders(new Headers({ 'Content-Type': 'text/plain' })) });
     }
 
     let fileUrl: string | null =
@@ -67,11 +69,10 @@ export const onRequestGet: PagesFunction = async (context) => {
       signal: AbortSignal.timeout(20000),
     });
 
-    const headers = new Headers();
+    const headers = hardenMediaHeaders(new Headers());
     headers.set('Access-Control-Allow-Origin', '*');
     headers.set('Accept-Ranges', 'bytes');
-    const ct = upstream.headers.get('content-type');
-    if (ct) headers.set('Content-Type', ct);
+    headers.set('Content-Type', servableType(upstream.headers.get('content-type') || 'audio/mpeg'));
     const cd = upstream.headers.get('content-disposition');
     if (cd) headers.set('Content-Disposition', cd);
     const cl = upstream.headers.get('content-length');

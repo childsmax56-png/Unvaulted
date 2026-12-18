@@ -1,3 +1,5 @@
+import { servableType, hardenMediaHeaders } from './_safeMedia';
+
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const { YEDITS_BUCKET } = context.env;
   const url = new URL(context.request.url);
@@ -24,8 +26,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     return new Response('File not found', { status: 404 });
   }
 
-  const headers = new Headers();
-  headers.set('Content-Type', obj.httpMetadata?.contentType ?? 'audio/mpeg');
+  // Uploads carry whatever Content-Type the uploader sent (a presigned PUT
+  // can't pin it), so only media and JSON are served as themselves.
+  const headers = hardenMediaHeaders(new Headers());
+  headers.set('Content-Type', servableType(obj.httpMetadata?.contentType || 'audio/mpeg', true));
   headers.set('Accept-Ranges', 'bytes');
   headers.set('Cache-Control', 'public, max-age=3600');
   headers.set('ETag', obj.httpEtag);

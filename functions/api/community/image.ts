@@ -1,3 +1,5 @@
+import { isRasterImageType, hardenMediaHeaders } from '../_safeMedia';
+
 // GET /api/community/image?key=community-images/... — serve a community-uploaded
 // image from R2. Only keys under the community-images/ prefix are served.
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -13,8 +15,9 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const obj = await bucket.get(key);
   if (!obj) return new Response('Not found', { status: 404 });
 
-  const headers = new Headers();
-  headers.set('Content-Type', obj.httpMetadata?.contentType ?? 'image/jpeg');
+  const headers = hardenMediaHeaders(new Headers());
+  const type = obj.httpMetadata?.contentType ?? 'image/jpeg';
+  headers.set('Content-Type', isRasterImageType(type) ? type : 'application/octet-stream');
   headers.set('Content-Length', obj.size.toString());
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   return new Response(obj.body, { headers });
