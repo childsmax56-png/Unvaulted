@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Play, Trash2, Pencil, Check, X, ChevronUp, ChevronDown, ChevronLeft, ListMusic, Shuffle, ImagePlus, Download, Home, Heart, Share2, ExternalLink } from 'lucide-react';
+import { Plus, Play, Trash2, Pencil, Check, X, ChevronUp, ChevronDown, ChevronLeft, ListMusic, Shuffle, ImagePlus, Download, Home, Heart, Share2, ExternalLink, Star } from 'lucide-react';
 import { SiSpotify } from 'react-icons/si';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
@@ -13,6 +13,9 @@ import * as audioStore from './player/audioStore';
 import { isSpotifyLoggedIn } from './spotify';
 import { handleDownloadFile, prepareAudioDownload, type SongMeta, buildArtistTag, buildTitleTag, buildDownloadName, ALBUM_RELEASE_DATES, createSlug, pixeldrainProxyUrl } from './utils';
 import { useSettings } from './SettingsContext';
+import { ListenTogetherButton } from './rooms/ListenTogetherButton';
+import { playlistToRoomSongs } from './rooms/listenTogether';
+import { yeditFolder, yeditPath } from './yedits';
 
 // Prefer the song's real era cover (bundled per tracker) over whatever was
 // stored (older entries stored the tracker logo). Falls back to the stored image.
@@ -20,7 +23,7 @@ function songArtwork(entry: PlaylistSong): string | undefined {
   return eraArtwork(entry.tracker, entry.eraName) || entry.image;
 }
 
-const ACCENT = '#C9A224';
+const PAGE_ACCENT = '#C9A224';
 
 // Downscale an uploaded image to ~512px JPEG dataURL — small enough to store in
 // localStorage and sync in the D1 `cover` TEXT column.
@@ -60,6 +63,7 @@ function entryToSong(entry: PlaylistSong): Song {
   s.extra = s.extra || entry.eraName;
   s.realEra = era;
   s.artist = entry.artist;
+  s.tracker = entry.tracker;
   return s as Song;
 }
 
@@ -68,21 +72,6 @@ function entryToSong(entry: PlaylistSong): Song {
 function spotifyEmbedUrl(url: string): string | null {
   const m = url.match(/open\.spotify\.com(?:\/intl-[a-z]+)?\/(track|album|playlist)\/([A-Za-z0-9]+)/);
   return m ? `https://open.spotify.com/embed/${m[1]}/${m[2]}?utm_source=generator&theme=0` : null;
-}
-
-function playEntries(entries: PlaylistSong[], startIndex: number, shuffle = false) {
-  // Only entries the player can handle here: direct audio, plus Spotify when a
-  // Spotify device is connected. Other links would stall the queue silently.
-  const playable = entries.filter(e => e.url && audioStore.canPlayInPage(e.url));
-  const songs = playable.map(entryToSong);
-  if (!songs.length) return;
-  if (shuffle) {
-    void audioStore.playSongListShuffled(songs, songs[0].realEra as Era);
-    return;
-  }
-  // Map the clicked row to its position among the playable entries.
-  const start = Math.max(0, playable.indexOf(entries[startIndex]));
-  void audioStore.playSongList(songs, start, songs[start].realEra as Era);
 }
 
 interface SharedPlaylist { name: string; cover?: string; songs: PlaylistSong[] }
@@ -115,6 +104,7 @@ function decodeShared(encoded: string): SharedPlaylist | null {
 // createSlug scheme as getSongSlug) auto-plays the matching row.
 function trackerSongPath(entry: PlaylistSong): string | null {
   if (!entry.tracker) return null;
+  if (entry.tracker === 'yedits') return yeditFolder(entry) ? yeditPath(yeditFolder(entry)!) : '/yedits';
   const eraSlug = entry.eraName ? createSlug(entry.eraName) : '';
   if (!eraSlug) return `/${entry.tracker}/`;
   const songSlug = createSlug(entry.songName);
@@ -170,19 +160,33 @@ async function fetchSongFile(entry: PlaylistSong, baseName: string, meta?: SongM
   return { blob, fileName: `${baseName}${ext}` };
 }
 
+// The standalone /playlists page. Trackers show the same panel as a tab.
 export function PlaylistsPage() {
+  useEffect(() => { document.title = 'Playlists · unvaulted'; }, []);
+  return <PlaylistsPanel />;
+}
+
+export function PlaylistsPanel({ embedded = false, onPlaySongs }: {
+  // Inside a tracker: no page header, themed to the tracker, and songs play
+  // through the tracker's own player (which also handles YouTube/SoundCloud).
+  embedded?: boolean;
+  onPlaySongs?: (songs: Song[], index: number, shuffle: boolean) => void;
+}) {
   const navigate = useNavigate();
   const {
-    playlists, createPlaylist, addToPlaylist, renamePlaylist, deletePlaylist,
+    playlists, createPlaylist, importPlaylist, renamePlaylist, deletePlaylist,
     removeFromPlaylist, moveSong, setCover, refreshFavorites,
   } = useGlobalPlaylists();
+  const ACCENT = embedded ? 'var(--theme-color)' : PAGE_ACCENT;
+  const accentStyle = { background: `color-mix(in srgb, ${ACCENT} 15%, transparent)`, color: ACCENT };
 
   const { settings } = useSettings();
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The homepage links straight to a playlist (?p=<id>) or the create form (?new=1).
+  const [selectedId, setSelectedId] = useState<string | null>(() => (embedded ? null : new URLSearchParams(window.location.search).get('p')));
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
-  const [creatingNew, setCreatingNew] = useState(false);
+  const [creatingNew, setCreatingNew] = useState(() => !embedded && new URLSearchParams(window.location.search).has('new'));
   const [newName, setNewName] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadingSong, setDownloadingSong] = useState<string | null>(null);
@@ -190,7 +194,28 @@ export function PlaylistsPage() {
   const [pendingShare, setPendingShare] = useState<SharedPlaylist | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [confirmDelete, setConfirmDelete] = useState<UserPlaylist | null>(null);
+
   const [embedKey, setEmbedKey] = useState<string | null>(null);
+
+  // Hearts may have changed in a tracker since the provider last read them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshFavorites(); }, []);
+
+  const canPlayHere = (url: string) =>
+    audioStore.canPlayInPage(url) || (!!onPlaySongs && /youtube\.com\/watch|youtu\.be\/|soundcloud\.com/.test(url));
+
+  const playEntries = (entries: PlaylistSong[], startIndex: number, shuffle: boolean) => {
+    // Links nothing here can play would stall the queue silently.
+    const playable = entries.filter(e => e.url && canPlayHere(e.url));
+    const songs = playable.map(entryToSong);
+    if (!songs.length) return;
+    // Map the clicked row to its position among the playable entries.
+    const start = shuffle ? Math.floor(Math.random() * songs.length) : Math.max(0, playable.indexOf(entries[startIndex]));
+    if (onPlaySongs) { onPlaySongs(songs, start, shuffle); return; }
+    if (shuffle) { void audioStore.playSongListShuffled(songs, songs[0].realEra as Era); return; }
+    void audioStore.playSongList(songs, start, songs[start].realEra as Era);
+  };
 
   const showToast = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2600); };
 
@@ -201,7 +226,7 @@ export function PlaylistsPage() {
     const entry = entries[i];
     const url = entry.url || '';
     if (!url) return;
-    if (audioStore.canPlayInPage(url)) { setEmbedKey(null); playEntries(entries, i, false); return; }
+    if (canPlayHere(url)) { setEmbedKey(null); playEntries(entries, i, false); return; }
     if (spotifyEmbedUrl(url) && isSpotifyLoggedIn() && !audioStore.getState().spotifyReady && embedKey === null) {
       showToast('Spotify is still connecting. Showing the Spotify player for now.');
     }
@@ -215,7 +240,7 @@ export function PlaylistsPage() {
   };
 
   const playAll = (entries: PlaylistSong[], shuffle: boolean) => {
-    if (!entries.some(e => e.url && audioStore.canPlayInPage(e.url))) {
+    if (!entries.some(e => e.url && canPlayHere(e.url))) {
       showToast(entries.some(e => e.url && spotifyEmbedUrl(e.url))
         ? 'Link Spotify Premium in Settings to play Spotify songs here, or tap one to open its player.'
         : 'No songs here can play in the player.');
@@ -236,7 +261,7 @@ export function PlaylistsPage() {
     params.delete('shared');
     params.delete('playlist');
     const qs = params.toString();
-    window.history.replaceState({}, '', `/playlists${qs ? `?${qs}` : ''}`);
+    window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
   }, []);
 
   const sharePlaylist = (playlist: UserPlaylist) => {
@@ -248,9 +273,7 @@ export function PlaylistsPage() {
 
   const importShared = () => {
     if (!pendingShare) return;
-    const id = createPlaylist(pendingShare.name);
-    for (const s of pendingShare.songs) addToPlaylist(id, s);
-    if (pendingShare.cover) setCover(id, pendingShare.cover);
+    const id = importPlaylist(pendingShare);
     setPendingShare(null);
     setSelectedId(id);
     showToast('Playlist added');
@@ -274,6 +297,7 @@ export function PlaylistsPage() {
 
   const handleDelete = (id: string) => {
     deletePlaylist(id);
+    setConfirmDelete(null);
     if (selectedId === id) setSelectedId(null);
   };
 
@@ -368,19 +392,21 @@ export function PlaylistsPage() {
   const audio = audioStore.useAudioState();
   // (A spacer, not padding: bottom padding on these flex-row scroll containers
   // doesn't count toward their height, so it never cleared the player.)
-  const playerSpacer = (audio.activePlayer === 'audio' || audio.activePlayer === 'spotify') && audio.currentSong
+  const playerSpacer = !embedded && (audio.activePlayer === 'audio' || audio.activePlayer === 'spotify') && audio.currentSong
     ? <div aria-hidden className="h-48 md:h-28 shrink-0" />
     : null;
 
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col">
+    <div className={embedded ? 'min-h-full text-white flex flex-col' : 'min-h-screen bg-black text-white flex flex-col'}>
       {/* Top bar */}
+      {!embedded && (
       <div className="flex items-center gap-3 px-4 md:px-8 py-4 border-b border-white/10 shrink-0">
         <button onClick={() => navigate('/')} className="flex items-center gap-1.5 text-white/60 hover:text-white text-sm cursor-pointer transition-colors" title="Home">
           <Home className="w-4 h-4" /> <span className="hidden sm:inline">Home</span>
         </button>
         <h1 className="text-lg md:text-xl font-black tracking-tight ml-1">Playlists</h1>
       </div>
+      )}
 
       <div className="flex flex-1 min-h-0">
         {/* Sidebar list */}
@@ -432,7 +458,7 @@ export function PlaylistsPage() {
                     className="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-2.5 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-white/40"
                   />
                   <div className="flex gap-3 mt-4">
-                    <button onClick={handleCreate} className="px-6 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={{ background: `${ACCENT}22`, color: ACCENT }}>Create</button>
+                    <button onClick={handleCreate} className="px-6 py-2 rounded-lg text-sm font-semibold cursor-pointer" style={accentStyle}>Create</button>
                     <button onClick={() => { setCreatingNew(false); setNewName(''); }} className="px-6 py-2 rounded-lg bg-white/5 text-white/50 text-sm font-semibold hover:bg-white/10 transition-colors cursor-pointer">Cancel</button>
                   </div>
                 </div>
@@ -485,12 +511,13 @@ export function PlaylistsPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     {selected.songs.length > 0 && (
                       <>
-                        <button onClick={() => { audioStore.setState({ isShuffle: false }); playAll(selected.songs, false); }} className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider cursor-pointer" style={{ background: `${ACCENT}22`, color: ACCENT }}>
+                        <button onClick={() => { audioStore.setState({ isShuffle: false }); playAll(selected.songs, false); }} className="flex items-center gap-1.5 px-4 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wider cursor-pointer" style={accentStyle}>
                           <Play className="w-3.5 h-3.5" /> Play
                         </button>
                         <button onClick={() => playAll(selected.songs, true)} className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white/5 text-white/60 text-xs font-semibold uppercase tracking-wider hover:bg-white/10 hover:text-white transition-colors cursor-pointer">
                           <Shuffle className="w-3.5 h-3.5" /> Shuffle
                         </button>
+                        <ListenTogetherButton title={selected.name} songs={() => playlistToRoomSongs(selected.songs)} className="!p-2 !text-white/30 hover:!text-white [&>svg]:w-4 [&>svg]:h-4" />
                         <button onClick={() => downloadZip(selected)} disabled={downloading} className="p-2 rounded text-white/30 hover:text-white hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-40" title="Download as zip">
                           <Download className={`w-4 h-4 ${downloading ? 'animate-pulse' : ''}`} />
                         </button>
@@ -500,7 +527,7 @@ export function PlaylistsPage() {
                       </>
                     )}
                     {!isFav(selected) && (
-                      <button onClick={() => handleDelete(selected.id)} className="p-2 rounded text-white/30 hover:text-red-400 hover:bg-red-400/10 transition-colors cursor-pointer" title="Delete playlist">
+                      <button onClick={() => setConfirmDelete(selected)} className="p-2 rounded text-white/30 hover:text-red-400 hover:bg-red-400/10 transition-colors cursor-pointer" title="Delete playlist">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     )}
@@ -511,7 +538,7 @@ export function PlaylistsPage() {
                 {selected.songs.length === 0 ? (
                   <div className="py-16 text-center text-white/30 text-sm px-6">
                     {isFav(selected)
-                      ? <>No favorites yet. Tap the <Heart className="w-4 h-4 inline mx-1" /> on any song in a tracker.</>
+                      ? <>No favorites yet. Tap the <Star className="w-4 h-4 inline mx-1" /> on any song in a tracker.</>
                       : <>No songs yet. Add songs from any tracker using the <ListMusic className="w-4 h-4 inline mx-1" /> button.</>}
                   </div>
                 ) : (
@@ -534,6 +561,7 @@ export function PlaylistsPage() {
                           {trackerSongPath(entry) && (
                             <button onClick={(e) => { e.stopPropagation(); navigate(trackerSongPath(entry)!); }} className="p-1 text-white/40 hover:text-white transition-colors cursor-pointer" title="Visit on original tracker"><ExternalLink className="w-3.5 h-3.5" /></button>
                           )}
+                          <ListenTogetherButton title={entry.songName} songs={playlistToRoomSongs([entry])} className="!text-white/40 hover:!text-white" />
                           {entry.url && isDirectlyDownloadable(entry.url) && (
                             <button onClick={(e) => { e.stopPropagation(); downloadSong(entry, i); }} disabled={!!downloadingSong} className="p-1 text-white/40 hover:text-white disabled:opacity-30 transition-colors cursor-pointer" title="Download song"><Download className={`w-3.5 h-3.5 ${downloadingSong === `${i}-${entry.url}` ? 'animate-pulse' : ''}`} /></button>
                           )}
@@ -586,10 +614,25 @@ export function PlaylistsPage() {
                 <div className="text-white/40 text-xs mt-0.5">{pendingShare.songs.length} song{pendingShare.songs.length !== 1 ? 's' : ''}</div>
               </div>
               <div className="flex gap-3">
-                <button onClick={importShared} className="flex-1 py-2.5 rounded-lg text-sm font-semibold cursor-pointer" style={{ background: `${ACCENT}22`, color: ACCENT }}>Add to My Playlists</button>
+                <button onClick={importShared} className="flex-1 py-2.5 rounded-lg text-sm font-semibold cursor-pointer" style={accentStyle}>Add to My Playlists</button>
                 <button onClick={() => setPendingShare(null)} className="flex-1 py-2.5 rounded-lg bg-white/5 text-white/50 text-sm font-semibold hover:bg-white/10 transition-colors cursor-pointer">Dismiss</button>
               </div>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {confirmDelete && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10200] bg-black/70 flex items-center justify-center p-4" onClick={() => setConfirmDelete(null)}>
+            <div role="dialog" aria-modal="true" aria-label="Delete playlist" className="bg-[#111] border border-white/10 rounded-xl max-w-sm w-full p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <h2 className="text-lg font-bold text-white mb-1">Delete “{confirmDelete.name}”?</h2>
+              <p className="text-white/50 text-sm mb-5">The songs stay on their trackers. This can’t be undone.</p>
+              <div className="flex gap-3">
+                <button onClick={() => handleDelete(confirmDelete.id)} className="flex-1 py-2.5 rounded-lg bg-red-500/20 text-red-300 text-sm font-semibold hover:bg-red-500/30 cursor-pointer">Delete</button>
+                <button onClick={() => setConfirmDelete(null)} className="flex-1 py-2.5 rounded-lg bg-white/5 text-white/60 text-sm font-semibold hover:bg-white/10 cursor-pointer">Keep it</button>
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

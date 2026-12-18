@@ -12,6 +12,8 @@ import { MvEntry, RemixEntry, SampleEntry } from '../App';
 import { findMvsForSong, findRemixesForSong, findSamplesForSong } from './EraDetail';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFrom } from '../rooms/fromView';
 import { NoteButton } from './NoteButton';
 import { makeEntryKey, makeEraKey, baseEraName, stampSongComment } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
@@ -500,6 +502,7 @@ export function MiscView({ eras, miscData, searchQuery, filters, onPlaySong, cur
                   >
                     <Share2 className="w-4 h-4" />
                   </button>
+                  <ListenTogetherButton variant="pill" title={baseEraName(selectedEraData.eraName)} songs={roomSongsFrom(filteredSongs, selectedEraData.eraName)} />
                   <CommentButton
                     tracker={activeConfig.slug}
                     entryKey={makeEraKey(selectedEraData.eraName)}
@@ -633,6 +636,7 @@ export function MiscView({ eras, miscData, searchQuery, filters, onPlaySong, cur
                             <Share2 className="w-3.5 h-3.5 text-white/50 hover:text-white" />
                           </button>
                         )}
+                        <ListenTogetherButton title={song.name} songs={roomSongsFrom([song], selectedEra || '')} className="hidden sm:block" />
                         <CommentButton
                           tracker={activeConfig.slug}
                           entryKey={makeEntryKey('Misc', selectedEra || '', commentName(song))}

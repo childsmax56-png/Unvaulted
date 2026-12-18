@@ -7,6 +7,8 @@ import { isSongNotAvailable, prepareAudioDownload, CUSTOM_IMAGES, ERA_MAPPINGS, 
 import { useDownloadManager } from '../DownloadManagerContext';
 import { useSettings } from '../SettingsContext';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFrom } from '../rooms/fromView';
 import { makeEntryKey, makeEraKey, baseEraName } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
 
@@ -366,6 +368,7 @@ function AlbumCard({ album, matches, defaultOpen, onPlaySong, currentSong, isPla
               ? <span className="text-[10px] font-mono tabular-nums">{dlProgress}</span>
               : <Download className="w-3.5 h-3.5" />}
           </button>
+          <ListenTogetherButton title={album.name} songs={roomSongsFrom(playableSongs, album.era)} />
           <CommentButton
             tracker={activeConfig.slug}
             entryKey={makeEntryKey('Tracklist', album.era, album.name)}

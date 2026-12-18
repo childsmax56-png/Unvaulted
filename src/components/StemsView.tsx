@@ -12,6 +12,8 @@ import { MvEntry, RemixEntry, SampleEntry } from '../App';
 import { findMvsForSong, findRemixesForSong, findSamplesForSong } from './EraDetail';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFrom } from '../rooms/fromView';
 import { NoteButton } from './NoteButton';
 import { makeEntryKey, makeEraKey, baseEraName, stampSongComment } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
@@ -350,6 +352,7 @@ function StemRow({ song, index, entryKey, isCurrentlyPlaying, isPlaying, isStarr
             <Star className="w-4 h-4 sm:w-3.5 sm:h-3.5" fill={isStarred ? "currentColor" : "none"} />
           </button>
         )}
+        {canPlay && <ListenTogetherButton title={song.name} songs={roomSongsFrom([song], 'Stems')} className="hidden sm:block" />}
         {canPlay && (
           <AddToPlaylistButton song={song} eraName="Stems" url={rawUrl} isCurrentlyPlaying={isCurrentlyPlaying} />
         )}
@@ -669,6 +672,7 @@ export function StemsView({ eras, stemsData, searchQuery, filters, onPlaySong, c
       >
         <Share2 className="w-4 h-4" />
       </button>
+      {selectedEraData && <ListenTogetherButton variant="pill" title={baseEraName(selectedEraData.eraName)} songs={roomSongsFrom(allPlayableSongs, selectedEraData.eraName)} />}
       {selectedEraData && (
         <CommentButton
           tracker={activeConfig.slug}

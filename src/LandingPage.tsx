@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   RefreshCw, LogIn, LogOut, User, X, ShieldCheck, Search, Settings as SettingsIcon, Menu, LayoutGrid,
   History, Mic, Archive, Scissors, Radio, ListMusic, Users, BarChart3, FileSpreadsheet, SquarePlus,
-  Layers, Headphones, Download, Star, MoreHorizontal, Link as LinkIcon, Check, ArrowRight,
+  Layers, Headphones, Download, Star, MoreHorizontal, Link as LinkIcon, Check,
   type LucideIcon,
 } from 'lucide-react';
 import { ARTIST_LIST } from './artists/registry';
@@ -14,6 +14,9 @@ import { useHasActiveAudio } from './player/audioStore';
 import { fetchGlobalVisitCounts, getUserVisitCounts, type VisitCounts } from './visits';
 import { AlertsBell } from './components/AlertsBell';
 import { applyCloudTrackerData } from './dataSync';
+import { notifyAuthChange } from './authEvents';
+import { DiscoverSections, ListenTogetherSection, PlaylistsSection, TrackerWheel } from './components/HomeSections';
+import { openListenTogether } from './rooms/listenTogether';
 import './LandingPage.css';
 
 type SortMode = 'featured' | 'az' | 'popular' | 'yours';
@@ -193,6 +196,7 @@ function LandingSettingsPanel({ onClose }: { onClose: () => void }) {
     if (!res.ok) return setAuthError(data.error || 'Sign in failed');
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    notifyAuthChange();
     setVgUser(data.user);
     setShowSignIn(false);
   };
@@ -208,6 +212,7 @@ function LandingSettingsPanel({ onClose }: { onClose: () => void }) {
     if (!res.ok) return setAuthError(data.error || 'Registration failed');
     localStorage.setItem(TOKEN_KEY, data.token);
     localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    notifyAuthChange();
     setVgUser(data.user);
     setShowSignIn(false);
   };
@@ -221,6 +226,7 @@ function LandingSettingsPanel({ onClose }: { onClose: () => void }) {
     if (token) await fetch(`${VG_API}/api/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    notifyAuthChange();
     setVgUser(null);
   };
 
@@ -567,6 +573,7 @@ function useVGAuth() {
       const vgUser = JSON.parse(decodeURIComponent(userRaw));
       localStorage.setItem(TOKEN_KEY, token);
       localStorage.setItem(USER_KEY, JSON.stringify(vgUser));
+      notifyAuthChange();
       setUser(vgUser);
     } catch {}
   }, []);
@@ -577,6 +584,7 @@ function useVGAuth() {
       if (e.data.vaultgold === 'signed_in' && e.data.token && e.data.user) {
         localStorage.setItem(TOKEN_KEY, e.data.token);
         localStorage.setItem(USER_KEY, JSON.stringify(e.data.user));
+        notifyAuthChange();
         setUser(e.data.user);
       }
     };
@@ -593,12 +601,14 @@ function useVGAuth() {
     if (token) fetch(`${VG_API}/api/auth/logout`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    notifyAuthChange();
     setUser(null);
   };
 
   const signIn = (token: string, vgUser: VGUser) => {
     localStorage.setItem(TOKEN_KEY, token);
     localStorage.setItem(USER_KEY, JSON.stringify(vgUser));
+    notifyAuthChange();
     setUser(vgUser);
   };
 
@@ -712,31 +722,36 @@ const SHEET_URLS: Record<string, string> = {
 
 // ─── Navigation ───────────────────────────────────────────────────────────────
 
-interface NavLink { href: string; label: string; desc: string; icon: LucideIcon }
+// Items without a page of their own run an action instead.
+interface NavLink { href?: string; action?: () => void; label: string; icon: LucideIcon }
 
 const NAV: Record<string, NavLink> = {
-  changelog: { href: '/changes', label: 'Changelog', desc: 'Every new song & link, with alerts', icon: History },
-  producers: { href: '/producers', label: 'Producers & features', desc: 'Every beat and verse, across artists', icon: Mic },
-  archive:   { href: '/archive', label: 'Tracker archive', desc: 'Old copies, the Leaktionary, templates', icon: Archive },
-  yedits:    { href: '/yeditsgold', label: 'YEdits Gold', desc: 'Fan edits', icon: Scissors },
-  foryou:    { href: '/foryou', label: 'For you', desc: 'A feed picked from what you play', icon: Radio },
-  playlists: { href: '/playlists', label: 'Playlists', desc: 'Favorites from every tracker', icon: ListMusic },
-  rooms:     { href: '/rooms', label: 'Listening rooms', desc: 'Shared queue & chat', icon: Users },
-  stats:     { href: '/listening', label: 'Your stats', desc: 'What you’ve been playing', icon: BarChart3 },
-  mytracker: { href: '/my-tracker', label: 'My tracker', desc: 'Link your own Google Sheet', icon: FileSpreadsheet },
-  build:     { href: '/community', label: 'Build a tracker', desc: 'Create one & browse community trackers', icon: SquarePlus },
-  tierlist:  { href: '/tierlist', label: 'Tier list', desc: 'Rank songs from any artist', icon: Layers },
-  leakle:    { href: '/guess', label: 'Leakle', desc: 'Guess the song from a snippet', icon: Headphones },
+  changelog: { href: '/changes', label: 'Changelog', icon: History },
+  producers: { href: '/producers', label: 'Producers & features', icon: Mic },
+  archive:   { href: '/archive', label: 'Tracker archive', icon: Archive },
+  yedits:    { href: '/yedits', label: 'Yedits', icon: Scissors },
+  foryou:    { href: '/foryou', label: 'For you', icon: Radio },
+  playlists: { href: '/playlists', label: 'Playlists', icon: ListMusic },
+  rooms:     { action: () => openListenTogether(), label: 'Listen together', icon: Users },
+  stats:     { href: '/listening', label: 'Your stats', icon: BarChart3 },
+  mytracker: { href: '/my-tracker', label: 'My tracker', icon: FileSpreadsheet },
+  build:     { href: '/community', label: 'Build a tracker', icon: SquarePlus },
+  tierlist:  { href: '/tierlist', label: 'Tier list', icon: Layers },
+  leakle:    { href: '/guess', label: 'Leakle', icon: Headphones },
 };
 
 const NAV_GROUPS: { label: string; items: NavLink[] }[] = [
-  { label: 'Browse', items: [NAV.changelog, NAV.producers, NAV.archive, NAV.yedits] },
-  { label: 'Listen', items: [NAV.foryou, NAV.playlists, NAV.rooms, NAV.stats] },
+  { label: 'Listen', items: [NAV.foryou, NAV.yedits, NAV.playlists, NAV.rooms, NAV.stats] },
+  { label: 'Browse', items: [NAV.changelog, NAV.producers, NAV.archive] },
   { label: 'Make', items: [NAV.mytracker, NAV.build, NAV.tierlist] },
   { label: 'Play', items: [NAV.leakle] },
 ];
 
-const QUICK_LINKS = [NAV.changelog, NAV.playlists, NAV.rooms, NAV.leakle];
+function NavItem({ item, className, children }: { item: NavLink; className: string; children: React.ReactNode }) {
+  return item.href
+    ? <Link className={className} to={item.href}>{children}</Link>
+    : <button className={className} onClick={item.action}>{children}</button>;
+}
 
 const SOCIALS = [
   { href: 'https://discord.gg/KXUaqbxjqz', label: 'Discord' },
@@ -866,44 +881,6 @@ function TrackerCard({ config, isFavorite, onToggleFavorite }: {
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-function FeaturedTracker({ config }: { config: ArtistConfig }) {
-  const href = `/${config.slug}`;
-  const sheet = SHEET_URLS[config.slug];
-  const alts = config.alternateTrackers ?? [];
-  return (
-    <div className="lp-featured">
-      <Link className="lp-featured-photo" to={href} aria-label={config.artistLabel}>
-        {config.artistPhotoUrl && (
-          <Img w={900} eager src={config.artistPhotoUrl} alt="" style={{ objectPosition: config.photoObjectPosition ?? 'center 20%' }} />
-        )}
-      </Link>
-      <div className="lp-featured-body">
-        <div className="lp-eyebrow">Featured tracker</div>
-        <h1>{config.artistLabel}</h1>
-        {alts.length > 0 && (
-          <div className="lp-alt-links">
-            Also tracked as{' '}
-            {alts.map((alt, i) => (
-              <span key={alt.slug}>
-                <Link to={`/${alt.slug}`}>{alt.label}</Link>
-                {i < alts.length - 2 ? ', ' : i === alts.length - 2 ? ' and ' : ''}
-              </span>
-            ))}
-          </div>
-        )}
-        <div className="lp-featured-actions">
-          <Link className="lp-btn lp-btn-primary" to={href}>Open tracker <ArrowRight size={15} /></Link>
-          {sheet && (
-            <a className="lp-btn lp-btn-ghost" href={sheet} target="_blank" rel="noopener noreferrer">
-              <FileSpreadsheet size={15} /> Spreadsheet
-            </a>
-          )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -1158,9 +1135,9 @@ function MoreSheet({ onClose, onOpenSettings }: { onClose: () => void; onOpenSet
           <div className="lp-sheet-group" key={group.label}>
             <h3>{group.label}</h3>
             {group.items.map(item => (
-              <a key={item.href} className="lp-sheet-item" href={item.href}>
+              <NavItem key={item.label} className="lp-sheet-item" item={item.action ? { ...item, action: () => { onClose(); item.action!(); } } : item}>
                 <span className="lp-ic"><item.icon size={16} /></span>{item.label}
-              </a>
+              </NavItem>
             ))}
           </div>
         ))}
@@ -1227,25 +1204,29 @@ export function LandingPage() {
     ? ARTIST_LIST.filter(matchesQuery).sort((a, b) => Number(isFavorite(b.slug)) - Number(isFavorite(a.slug)))
     : null;
 
-  // Load global visit counts once, but only when a sort that needs them is
-  // first selected (keeps the default view request-free).
-  const [visitsLoaded, setVisitsLoaded] = useState(false);
-  useEffect(() => {
-    if (sortMode !== 'popular' || visitsLoaded) return;
-    setVisitsLoaded(true);
-    fetchGlobalVisitCounts().then(setGlobalVisits);
-  }, [sortMode, visitsLoaded]);
-
   const gridList = ARTIST_LIST.filter(c => !c.hidden);
-  const featured = gridList[0];
+  const byViews = (visits: VisitCounts) => [...gridList].sort((a, b) => (visits[b.slug] ?? 0) - (visits[a.slug] ?? 0));
+
+  // The wheel, the feed and the "Popular" sort all use everyone's visit counts.
+  const visitsRequest = useMemo(() => fetchGlobalVisitCounts(), []);
+  const popularSlugs = useMemo(() => visitsRequest.then(v => byViews(v).slice(0, 12).map(c => c.slug)), [visitsRequest]);
+  useEffect(() => { void visitsRequest.then(setGlobalVisits); }, [visitsRequest]);
+
+  // Other pages send people here to sign in.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('signin')) return;
+    window.history.replaceState({}, '', '/');
+    if (!getVGUser()) setShowConsent(true);
+  }, []);
+
   const favoriteConfigs = gridList.filter(c => isFavorite(c.slug));
 
   // A stable sort keeps the original (featured) order as the tiebreaker.
   const sortedList = (() => {
     if (sortMode === 'az') return [...gridList].sort((a, b) => a.artistLabel.localeCompare(b.artistLabel));
-    if (sortMode === 'popular') return [...gridList].sort((a, b) => (globalVisits[b.slug] ?? 0) - (globalVisits[a.slug] ?? 0));
+    if (sortMode === 'popular') return byViews(globalVisits);
     if (sortMode === 'yours') return [...gridList].sort((a, b) => (userVisits[b.slug] ?? 0) - (userVisits[a.slug] ?? 0));
-    return gridList.filter(c => c !== featured); // the featured tracker already has the banner
+    return gridList;
   })();
 
   const card = (config: ArtistConfig) => (
@@ -1300,16 +1281,16 @@ export function LandingPage() {
         <nav className="lp-sidebar" aria-label="Features">
           <div className="lp-nav-group">
             <Link className="lp-nav-item active" to="/" aria-current="page">
-              <LayoutGrid size={16} /> Trackers <span className="lp-nav-count">{gridList.length}</span>
+              <LayoutGrid size={16} /> Home
             </Link>
           </div>
           {NAV_GROUPS.map(group => (
             <div className="lp-nav-group" key={group.label}>
               <div className="lp-nav-label">{group.label}</div>
               {group.items.map(item => (
-                <a key={item.href} className="lp-nav-item" href={item.href}>
+                <NavItem key={item.label} className="lp-nav-item" item={item}>
                   <item.icon size={16} /> {item.label}
-                </a>
+                </NavItem>
               ))}
             </div>
           ))}
@@ -1335,22 +1316,14 @@ export function LandingPage() {
               </section>
             ) : (
               <>
-                {featured && (
-                  <section className="lp-section">
-                    <FeaturedTracker config={featured} />
-                  </section>
-                )}
+                <DiscoverSections favorites={favorites} popular={popularSlugs} signedIn={!!user} onSignIn={() => setShowConsent(true)} />
 
-                <section className="lp-section lp-quick-section">
-                  <div className="lp-quick">
-                    {QUICK_LINKS.map(item => (
-                      <a key={item.href} href={item.href}>
-                        <span className="lp-ic"><item.icon size={16} /></span>
-                        <span><div className="lp-t">{item.label}</div><div className="lp-d">{item.desc}</div></span>
-                      </a>
-                    ))}
-                  </div>
-                </section>
+                <div className="lp-section lp-panels">
+                  <PlaylistsSection />
+                  <ListenTogetherSection />
+                </div>
+
+                <TrackerWheel trackers={byViews(globalVisits).slice(0, 9)} views={globalVisits} isFavorite={isFavorite} onToggleFavorite={toggleFavorite} />
 
                 {favoriteConfigs.length > 0 && (
                   <section className="lp-section">
@@ -1396,10 +1369,10 @@ export function LandingPage() {
       </div>
 
       <nav className="lp-tabbar" aria-label="Main">
-        <Link className="active" to="/" aria-current="page"><LayoutGrid size={20} />Trackers</Link>
-        <a href={NAV.foryou.href}><Radio size={20} />For you</a>
-        <a href={NAV.playlists.href}><ListMusic size={20} />Playlists</a>
-        <a href={NAV.changelog.href}><History size={20} />Changes</a>
+        <Link className="active" to="/" aria-current="page"><LayoutGrid size={20} />Home</Link>
+        <Link to="/foryou"><Radio size={20} />For you</Link>
+        <Link to="/yedits"><Scissors size={20} />Yedits</Link>
+        <Link to="/playlists"><ListMusic size={20} />Playlists</Link>
         <button onClick={() => setShowMore(true)} aria-label="All features"><Menu size={20} />More</button>
       </nav>
 

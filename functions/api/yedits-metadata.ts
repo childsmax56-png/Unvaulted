@@ -1,16 +1,6 @@
 import { json, options } from './_auth';
 import { checkOwnerOrClaim } from './_yedits-auth';
-
-interface AlbumMeta {
-  sourceArtist?: string;
-  sourceEra?: string;
-  description?: string;
-  samplyUrl?: string;
-  untitledUrl?: string;
-  allowDownload?: boolean;
-  songs?: Record<string, { displayName?: string; notes?: string }>;
-  trackOrder?: string[];
-}
+import { readMeta, writeMeta, type AlbumMeta } from './_yedits-meta';
 
 export const onRequestOptions: PagesFunction<Env> = async () => options();
 
@@ -19,16 +9,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const key = url.searchParams.get('key');
   if (!key) return json({ error: 'Missing key' }, 400);
 
-  const metaKey = `${key}/_metadata.json`;
-  const obj = await context.env.YEDITS_BUCKET.get(metaKey);
-  if (!obj) return json({});
-
-  try {
-    const text = await obj.text();
-    return json(JSON.parse(text));
-  } catch {
-    return json({});
-  }
+  return json(await readMeta(context.env.YEDITS_BUCKET, key));
 };
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
@@ -46,10 +27,5 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const allowed = await checkOwnerOrClaim(token, creatorName, context.env);
   if (!allowed) return json({ error: 'Unauthorized' }, 401);
 
-  const metaKey = `${folderPath}/_metadata.json`;
-  await context.env.YEDITS_BUCKET.put(metaKey, JSON.stringify(meta), {
-    httpMetadata: { contentType: 'application/json' },
-  });
-
-  return json({ ok: true });
+  return json({ ok: true, meta: await writeMeta(context.env.YEDITS_BUCKET, folderPath, meta) });
 };

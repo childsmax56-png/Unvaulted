@@ -1,14 +1,15 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, X, ShieldCheck, KeyRound } from 'lucide-react';
+// /yedits — community edits and comps. The URL carries what's open:
+// /yedits/<creator> or /yedits/<creator>/<album>. Playback goes through the
+// shared player, so it keeps going when you leave the page.
+import { useState, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Home, Search, X, ShieldCheck, KeyRound } from 'lucide-react';
 import { YeditsAdminPanel } from './components/YeditsAdminPanel';
 import { YEditsView, type ClaimInfo } from './components/YEditsView';
-import { PlayerBar } from './components/PlayerBar';
-import { FullScreenPlayer } from './components/FullScreenPlayer';
-import { PlaylistProvider } from './PlaylistContext';
-import type { Song, Era } from './types';
+import { onAuthChange } from './authEvents';
+import { yeditPath } from './yedits';
 
-const ACCENT = '#FFD700';
+const ACCENT = '#d4a72c';
 
 interface VGUser { id: string; username: string; email: string; }
 
@@ -143,18 +144,17 @@ function RedeemKeyModal({ onClose, onSuccess }: { onClose: () => void; onSuccess
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-export function YEditsGoldPage() {
+function decodePath(pathname: string): string {
+  return pathname.split('/').slice(2).filter(Boolean).map((seg) => {
+    try { return decodeURIComponent(seg); } catch { return seg; }
+  }).join('/');
+}
+
+export function YeditsPage() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const path = decodePath(pathname);
   const [searchQuery, setSearchQuery] = useState('');
-  const [currentSong, setCurrentSong] = useState<Song | null>(null);
-  const [currentEra, setCurrentEra] = useState<Era | null>(null);
-  const [queue, setQueue] = useState<Song[]>([]);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [showFullScreen, setShowFullScreen] = useState(false);
-  const audioRef = useRef<HTMLAudioElement>(null);
 
   const [claims, setClaims] = useState<Record<string, ClaimInfo>>({});
   const [claimTarget, setClaimTarget] = useState<string | null>(null);
@@ -165,11 +165,11 @@ export function YEditsGoldPage() {
   const [isOwner, setIsOwner] = useState(false);
 
   useEffect(() => {
-    const sync = () => setVgUser(getVGUser());
-    window.addEventListener('storage', sync);
-    window.addEventListener('vg-synced', sync);
-    return () => { window.removeEventListener('storage', sync); window.removeEventListener('vg-synced', sync); };
-  }, []);
+    const name = path.split('/').pop();
+    document.title = name ? `${name} · Yedits · unvaulted` : 'Yedits · unvaulted';
+  }, [path]);
+
+  useEffect(() => onAuthChange(() => setVgUser(getVGUser())), []);
 
   useEffect(() => {
     const token = getVGToken();
@@ -191,204 +191,66 @@ export function YEditsGoldPage() {
     try {
       const res = await fetch('/api/yeditsgold-claims');
       if (res.ok) setClaims(await res.json());
-    } catch {}
+    } catch { /* claim badges just don't show */ }
   }, []);
 
   useEffect(() => { fetchClaims(); }, [fetchClaims]);
 
-  // Audio sync
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !currentSong?.url) return;
-    audio.src = currentSong.url;
-    audio.volume = volume;
-    audio.load();
-    audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-  }, [currentSong]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const onTime = () => setCurrentTime(audio.currentTime);
-    const onMeta = () => setDuration(audio.duration || 0);
-    audio.addEventListener('timeupdate', onTime);
-    audio.addEventListener('loadedmetadata', onMeta);
-    audio.addEventListener('durationchange', onMeta);
-    return () => {
-      audio.removeEventListener('timeupdate', onTime);
-      audio.removeEventListener('loadedmetadata', onMeta);
-      audio.removeEventListener('durationchange', onMeta);
-    };
-  }, []);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (isPlaying) { audio.play().catch(() => setIsPlaying(false)); }
-    else { audio.pause(); }
-  }, [isPlaying]);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const onEnded = () => {
-      const idx = queue.findIndex(s => s.url === currentSong?.url);
-      if (idx !== -1 && idx < queue.length - 1) { setCurrentSong(queue[idx + 1]); }
-      else { setIsPlaying(false); }
-    };
-    audio.addEventListener('ended', onEnded);
-    return () => audio.removeEventListener('ended', onEnded);
-  }, [queue, currentSong]);
-
-  const handlePlaySong = useCallback((song: Song, era: Era, contextTracks: Song[]) => {
-    setCurrentEra(era);
-    setQueue(contextTracks);
-    if (currentSong?.url === song.url) { setIsPlaying(p => !p); }
-    else { setCurrentSong(song); }
-  }, [currentSong]);
-
-  const handleClose = () => {
-    audioRef.current?.pause();
-    setIsPlaying(false);
-    setCurrentSong(null);
-    setCurrentEra(null);
-    setQueue([]);
-    setShowFullScreen(false);
-  };
-
-  const handlePrev = () => {
-    const idx = queue.findIndex(s => s.url === currentSong?.url);
-    if (idx > 0) setCurrentSong(queue[idx - 1]);
-  };
-
-  const handleNext = () => {
-    const idx = queue.findIndex(s => s.url === currentSong?.url);
-    if (idx !== -1 && idx < queue.length - 1) setCurrentSong(queue[idx + 1]);
-  };
-
-  const handleSeek = (t: number) => {
-    if (audioRef.current) audioRef.current.currentTime = t;
-    setCurrentTime(t);
-  };
-
-  const handleVolume = (v: number) => {
-    if (audioRef.current) audioRef.current.volume = v;
-    setVolume(v);
-  };
+  const open = useCallback((to: string, replace = false) => {
+    setSearchQuery('');
+    navigate(to ? yeditPath(to) : '/yedits', { replace });
+  }, [navigate]);
 
   return (
-    <PlaylistProvider>
-    <div style={{ minHeight: '100vh', background: '#0a0a0a', color: '#fff', fontFamily: "'Inter', system-ui, sans-serif", WebkitFontSmoothing: 'antialiased', paddingBottom: currentSong ? 90 : 0, paddingTop: 'env(safe-area-inset-top)' }}>
-      <audio ref={audioRef} />
-
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '20px 24px 0', maxWidth: 1200, margin: '0 auto' }}>
-        <button
-          onClick={() => navigate('/')}
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, borderRadius: '50%', flexShrink: 0, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: 'rgba(255,255,255,0.6)', cursor: 'pointer' }}
-          onMouseEnter={e => { const b = e.currentTarget; b.style.background = 'rgba(255,255,255,0.12)'; b.style.color = '#fff'; }}
-          onMouseLeave={e => { const b = e.currentTarget; b.style.background = 'rgba(255,255,255,0.06)'; b.style.color = 'rgba(255,255,255,0.6)'; }}
-        >
-          <ArrowLeft size={15} />
-        </button>
-
-        <div style={{ flex: 1 }}>
-          <h1 style={{ fontSize: 22, fontWeight: 900, letterSpacing: '-0.02em', lineHeight: 1 }}>
-            yedits<span style={{ color: ACCENT }}>gold</span>
-          </h1>
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.35)', marginTop: 3 }}>Community fan-edit projects</p>
+    <div className="min-h-screen bg-[#0a0a0a] text-white pb-32" style={{ ['--theme-color' as string]: ACCENT }}>
+      <header className="sticky top-[env(safe-area-inset-top)] z-20 bg-[#0a0a0a]/95 backdrop-blur border-b border-white/10">
+        <div className="flex items-center gap-3 px-4 md:px-8 py-3">
+          <button onClick={() => navigate('/')} className="flex items-center gap-1.5 text-white/60 hover:text-white text-sm cursor-pointer" title="Home" aria-label="Home">
+            <Home className="w-4 h-4" />
+          </button>
+          <button onClick={() => open('')} className="text-lg font-black tracking-tight cursor-pointer">Yedits</button>
+          <div className="ml-auto flex items-center gap-2 min-w-0">
+            <label className="flex items-center gap-2 min-w-0 w-40 sm:w-64 px-3 rounded-lg bg-white/5 border border-white/10 focus-within:border-white/30">
+              <Search className="w-3.5 h-3.5 text-white/40 shrink-0" />
+              <input
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search yedits"
+                aria-label="Search yedits"
+                className="w-full min-w-0 bg-transparent py-2 text-sm outline-none"
+              />
+            </label>
+            {isAdmin ? (
+              <button onClick={() => setShowAdmin(true)} title="Admin" aria-label="Admin" className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-[var(--theme-color)] cursor-pointer">
+                <ShieldCheck className="w-4 h-4" />
+              </button>
+            ) : vgUser && (
+              <button onClick={() => setShowRedeem(true)} title="Redeem admin key" aria-label="Redeem admin key" className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/50 hover:text-white cursor-pointer">
+                <KeyRound className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
-
-        {isAdmin && (
-          <button
-            onClick={() => setShowAdmin(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: `1px solid ${ACCENT}33`, background: `${ACCENT}10`, color: ACCENT, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <ShieldCheck size={13} /> Admin
-          </button>
-        )}
-        {vgUser && !isAdmin && (
-          <button
-            onClick={() => setShowRedeem(true)}
-            style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.5)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-          >
-            <KeyRound size={13} /> Key
-          </button>
-        )}
-
-        <input
-          type="text"
-          placeholder="Search…"
-          value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
-          style={{ padding: '8px 14px', borderRadius: 8, width: 200, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', fontSize: 13, outline: 'none' }}
-          onFocus={e => { e.currentTarget.style.borderColor = `${ACCENT}55`; }}
-          onBlur={e => { e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)'; }}
-        />
-      </div>
+      </header>
 
       <YEditsView
         searchQuery={searchQuery}
-        onPlaySong={handlePlaySong}
-        currentSong={currentSong}
-        isPlaying={isPlaying}
+        path={path}
+        onOpen={open}
         claims={claims}
         onClaim={setClaimTarget}
         isAdmin={isAdmin}
       />
 
-      {currentSong && (
-        <PlayerBar
-          currentSong={currentSong}
-          era={currentEra}
-          isPlaying={isPlaying}
-          togglePlay={() => setIsPlaying(p => !p)}
-          onFullScreen={() => setShowFullScreen(true)}
-          onClose={handleClose}
-          currentTime={currentTime}
-          duration={duration}
-          onSeek={handleSeek}
-          volume={volume}
-          onVolumeChange={handleVolume}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          allowDownload={false}
-        />
-      )}
-
-      {showFullScreen && currentSong && (
-        <FullScreenPlayer
-          currentSong={currentSong}
-          era={currentEra}
-          isPlaying={isPlaying}
-          togglePlay={() => setIsPlaying(p => !p)}
-          onClose={() => setShowFullScreen(false)}
-          currentTime={currentTime}
-          duration={duration}
-          onSeek={handleSeek}
-          audioRef={audioRef as React.RefObject<HTMLAudioElement>}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          volume={volume}
-          onVolumeChange={handleVolume}
-          playlist={queue}
-          currentSongIndex={queue.findIndex(s => s.url === currentSong.url)}
-          onPlaySong={i => setCurrentSong(queue[i])}
-        />
-      )}
-
       {claimTarget && (
         <ClaimModal profileName={claimTarget} onClose={() => setClaimTarget(null)} />
       )}
-
       {showAdmin && (
         <YeditsAdminPanel onClose={() => setShowAdmin(false)} onRefreshClaims={fetchClaims} isOwner={isOwner} />
       )}
-
       {showRedeem && (
         <RedeemKeyModal onClose={() => setShowRedeem(false)} onSuccess={() => { setShowRedeem(false); window.location.reload(); }} />
       )}
     </div>
-    </PlaylistProvider>
   );
 }

@@ -1,7 +1,7 @@
 // Shared data for the UNVAULTED Records label. Consumed by both the standalone
-// /label page (UnvaultedRecordsPage) and the yeditsgold view, where the albums
+// /label page (UnvaultedRecordsPage) and the yedits view, where the albums
 // are surfaced as read-only "groups" alongside community fan-edits.
-import type { YEditsGroup } from './components/YEditsView';
+import type { YEditsGroup } from './yedits';
 
 export const LABEL_NAME = 'UNVAULTED Records';
 
@@ -77,11 +77,11 @@ export const SINGLES = [
 ];
 
 // Ensure a public-asset path is absolute so it resolves the same regardless of
-// which route the yeditsgold view is mounted under.
+// which route the yedits view is mounted under.
 const abs = (p: string): string =>
   /^https?:\/\//.test(p) || p.startsWith('/') ? p : `/${p}`;
 
-// The label's curated albums, shaped as read-only yeditsgold groups. The
+// The label's curated albums, shaped as read-only yedits groups. The
 // "Singles" grouping is intentionally omitted here — it's managed directly in
 // the uploads bucket rather than surfaced as built-in read-only content.
 export const LABEL_GROUPS: YEditsGroup[] = [

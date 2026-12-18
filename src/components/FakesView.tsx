@@ -8,6 +8,8 @@ import { SongTitle } from './SongTitle';
 import { FakesEntry } from '../App';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFrom, roomSongsFromLinks } from '../rooms/fromView';
 import { NoteButton } from './NoteButton';
 import { makeEntryKey, makeEraKey, baseEraName, stampSongComment } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
@@ -340,6 +342,7 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
               <p className="text-white/50 text-sm mb-4">Rumors, Fake Leaks, Edits, and Compilations</p>
 
               <div className="flex items-center gap-2 mt-auto">
+                <ListenTogetherButton variant="pill" title={baseEraName(selectedEraData.eraName)} songs={filteredFakes.flatMap(f => roomSongsFromLinks(f.Name, [f['Link(s)']?.trim() || ''], selectedEraData.eraName))} />
                 <CommentButton
                   tracker={activeConfig.slug}
                   entryKey={makeEraKey(selectedEraData.eraName)}
@@ -437,6 +440,7 @@ export function FakesView({ eras, fakesData, searchQuery, filters, onPlaySong, c
                               isCurrentlyPlaying={!!isCurrentlyPlaying}
                             />
                           )}
+                          <ListenTogetherButton title={song.name} songs={roomSongsFrom([song], selectedEraData?.eraName)} className="hidden sm:block" />
                           <CommentButton
                             tracker={activeConfig.slug}
                             entryKey={fakeCommentKey(selectedEraData?.eraName || '', song.name)}

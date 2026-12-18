@@ -43,6 +43,9 @@ export interface AudioState {
   // different artist's tracker (where the active config would resolve wrongly).
   currentArtwork: string;
   currentArtistLabel: string;
+  // Slug of the tracker the song came from ('' when it isn't on one), so the
+  // player saves it under the right tracker while another one is open.
+  currentTracker: string;
   // True while a Spotify Web Playback device is connected on a non-artist
   // route (see GlobalSpotifyHost), so Spotify links can play in the page.
   spotifyReady: boolean;
@@ -65,6 +68,7 @@ const initialState: AudioState = {
   activePlayer: 'audio',
   currentArtwork: '',
   currentArtistLabel: '',
+  currentTracker: '',
   spotifyReady: false,
 };
 
@@ -314,6 +318,7 @@ function playSpotifySong(opts: { song: Song; era: Era; playlist: Song[]; index: 
     duration: parseTrackLength((opts.song as any).track_length),
     currentArtwork: (opts.song as any).image || opts.song.image || opts.era?.image || '',
     currentArtistLabel: (opts.song as any).artist || parseArtistFromSong(opts.song.name, opts.song.extra, opts.era?.name),
+    currentTracker: (opts.song as any).tracker || (opts.playlist === state.playlist ? state.currentTracker : ''),
   };
   if (state.isShuffle && opts.playlist !== state.playlist) {
     patch.shuffledQueue = generateShuffledQueue(opts.playlist.length, opts.index);
@@ -540,6 +545,7 @@ export function playAudioStream(opts: {
   patch.currentArtistLabel = opts.artistLabel !== undefined
     ? opts.artistLabel
     : (opts.song as any).artist || parseArtistFromSong(opts.song.name, opts.song.extra, opts.era?.name);
+  patch.currentTracker = (opts.song as any).tracker || (opts.playlist === state.playlist ? state.currentTracker : '');
   setState(patch);
   const a = getAudioEl();
   if (a) {
@@ -878,6 +884,7 @@ function advancePrefetchedSync(): boolean {
     isPlaying: true,
     currentArtwork: (song as any).image || song.image || era?.image || '',
     currentArtistLabel: (song as any).artist || parseArtistFromSong(song.name, song.extra, era?.name),
+    currentTracker: (song as any).tracker || state.currentTracker,
   });
   updateMediaSession();
   nextResolved = null;

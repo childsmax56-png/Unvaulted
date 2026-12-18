@@ -38,6 +38,7 @@ interface NavbarProps {
 
 const NAV_CATEGORIES: { key: Category; label: string }[] = [
   { key: 'music', label: 'Music' },
+  { key: 'playlists', label: 'Playlists' },
   { key: 'art', label: 'Art' },
   { key: 'stems', label: 'Stems' },
   { key: 'samples', label: 'Samples' },

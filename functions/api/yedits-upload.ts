@@ -1,3 +1,12 @@
+import { json, options } from './_auth';
+import { authorizeCreator } from './_yedits-auth';
+import { readMeta, sanitizeSegment, writeMeta, type AlbumMeta, type TrackerSong } from './_yedits-meta';
+
+export const onRequestOptions: PagesFunction<Env> = async () => options();
+
+// Finishes an upload (or creates a comp made only of tracker songs) by writing
+// the album's details. Adding to an album that already exists keeps its titles,
+// notes, order and songs; only the details sent here change.
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const { YEDITS_BUCKET } = context.env;
 
@@ -9,13 +18,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     token?: string;
     creator?: string;
     album?: string;
-    sourceArtist?: string;
-    sourceEra?: string;
-    description?: string;
-    samplyUrl?: string;
-    untitledUrl?: string;
-    allowDownload?: boolean;
-  };
+    trackerSongs?: TrackerSong[];
+  } & Pick<AlbumMeta, 'sourceArtist' | 'sourceEra' | 'description' | 'samplyUrl' | 'untitledUrl' | 'allowDownload'>;
   try {
     body = await context.request.json();
   } catch {
@@ -23,49 +27,28 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   }
 
   const { token } = body;
-  const creator = body.creator?.trim();
-  const album = body.album?.trim();
-
-  if (!token || !creator || !album) {
+  if (!token || !body.creator?.trim() || !body.album?.trim()) {
     return json({ error: 'Missing required fields' }, 400);
   }
 
-  const authRes = await fetch('https://unvaulted.cc/api/auth/me', {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!authRes.ok) {
-    return json({ error: 'Unauthorized — sign in to UNVAULTED first' }, 401);
-  }
+  const creatorDir = sanitizeSegment(body.creator) || 'untitled';
+  const albumDir = sanitizeSegment(body.album) || 'untitled';
 
-  const sanitize = (s: string) =>
-    s.replace(/[/\\<>:"|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim() || 'untitled';
+  const denied = await authorizeCreator(token, creatorDir, context.env);
+  if (denied) return json({ error: denied.error }, denied.status);
 
-  const creatorDir = sanitize(creator);
-  const albumDir = sanitize(album);
-
+  const folderPath = `${creatorDir}/${albumDir}`;
+  const meta = await readMeta(YEDITS_BUCKET, folderPath);
   const { sourceArtist, sourceEra, description, samplyUrl, untitledUrl, allowDownload } = body;
-  const hasMetadata = sourceArtist || sourceEra || description || samplyUrl || untitledUrl || allowDownload !== undefined;
-  if (hasMetadata) {
-    const meta: Record<string, unknown> = {};
-    if (sourceArtist) meta.sourceArtist = sourceArtist;
-    if (sourceEra) meta.sourceEra = sourceEra;
-    if (description) meta.description = description;
-    if (samplyUrl) meta.samplyUrl = samplyUrl;
-    if (untitledUrl) meta.untitledUrl = untitledUrl;
-    if (allowDownload !== undefined) meta.allowDownload = allowDownload;
+  if (sourceArtist) meta.sourceArtist = sourceArtist;
+  if (sourceEra) meta.sourceEra = sourceEra;
+  if (description) meta.description = description;
+  if (samplyUrl) meta.samplyUrl = samplyUrl;
+  if (untitledUrl) meta.untitledUrl = untitledUrl;
+  if (allowDownload !== undefined) meta.allowDownload = allowDownload;
+  if (body.trackerSongs?.length) meta.trackerSongs = [...(meta.trackerSongs ?? []), ...body.trackerSongs];
 
-    const metaKey = `${creatorDir}/${albumDir}/_metadata.json`;
-    await YEDITS_BUCKET.put(metaKey, JSON.stringify(meta), {
-      httpMetadata: { contentType: 'application/json' },
-    });
-  }
+  if (Object.keys(meta).length > 0) await writeMeta(YEDITS_BUCKET, folderPath, meta);
 
-  return json({ folderPath: `${creatorDir}/${albumDir}` });
+  return json({ folderPath });
 };
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}

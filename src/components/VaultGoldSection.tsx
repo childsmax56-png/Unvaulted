@@ -4,6 +4,7 @@ import { SiSpotify, SiLastdotfm } from 'react-icons/si';
 import { activeConfig } from '../artists/activeConfig';
 import { applyLinkedServices, startSpotifyAccountLink, verifySpotifySession, type LinkedServices } from '../accountServices';
 import { applyCloudTrackerData } from '../dataSync';
+import { notifyAuthChange } from '../authEvents';
 
 const API = 'https://unvaulted.cc';
 const TOKEN_KEY = 'vg_token';
@@ -36,10 +37,12 @@ function getUser(): VGUser | null {
 function setSession(token: string, user: VGUser) {
   localStorage.setItem(TOKEN_KEY, token);
   localStorage.setItem(USER_KEY, JSON.stringify(user));
+  notifyAuthChange();
 }
 function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  notifyAuthChange();
 }
 
 export function VaultGoldSection({ matchesSearch }: { matchesSearch: (s: string) => boolean }) {

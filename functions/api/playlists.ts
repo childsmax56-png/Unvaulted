@@ -16,6 +16,13 @@ export const onRequestOptions = options;
 // slugs, lowercased + stripped to [a-z0-9], so this underscore key can't collide).
 const GLOBAL = '__global__';
 
+// `playlists.id` is unique across all users, so the id a device made up is
+// stored under its owner. Keeping ids stable lets devices tell which playlist
+// is which after a rename.
+const storedId = (userId: string, id: string) => `${userId}:${id}`;
+const publicId = (userId: string, stored: string) =>
+  stored.startsWith(`${userId}:`) ? stored.slice(userId.length + 1) : stored;
+
 let ensured = false;
 async function ensureSchema(db: D1Database): Promise<void> {
   if (ensured) return;
@@ -70,7 +77,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   const [plRows, allSongs] = await Promise.all([
     env.DB.prepare(
-      'SELECT id, name, cover FROM playlists WHERE user_id = ? AND tracker_id = ? ORDER BY created_at ASC'
+      'SELECT id, name, cover FROM playlists WHERE user_id = ? AND tracker_id = ? ORDER BY created_at ASC, rowid ASC'
     ).bind(session.user_id, GLOBAL).all<{ id: string; name: string; cover: string | null }>(),
 
     env.DB.prepare(
@@ -98,7 +105,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
 
   return json({
     playlists: plRows.results.map(pl => ({
-      id: pl.id,
+      id: publicId(session.user_id, pl.id),
       name: pl.name,
       cover: pl.cover ?? undefined,
       songs: songsByPlaylist.get(pl.id) ?? [],
@@ -118,16 +125,27 @@ export const onRequestPut: PagesFunction<Env> = async ({ request, env }) => {
   // Drop derived/read-only playlists (e.g. Favorites) — they are rebuilt client-side.
   const playlists = (body.playlists ?? []).filter(p => !p.readonly).slice(0, 200);
 
-  // Replace the user's global playlists wholesale (cascade clears songs).
-  await env.DB.prepare('DELETE FROM playlists WHERE user_id = ? AND tracker_id = ?')
-    .bind(session.user_id, GLOBAL).run();
+  // Replace the user's global playlists wholesale. Songs are cleared explicitly:
+  // ids are reused, so leftovers would show up as duplicates if the database
+  // doesn't cascade.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM playlist_songs WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id = ? AND tracker_id = ?)')
+      .bind(session.user_id, GLOBAL),
+    env.DB.prepare('DELETE FROM playlists WHERE user_id = ? AND tracker_id = ?')
+      .bind(session.user_id, GLOBAL),
+  ]);
 
-  const playlistsWithIds = playlists.map(pl => ({ ...pl, _id: generateId() }));
+  const usedIds = new Set<string>();
+  const playlistsWithIds = playlists.map(pl => {
+    const id = typeof pl.id === 'string' && /^[\w-]{1,64}$/.test(pl.id) && !usedIds.has(pl.id) ? pl.id : generateId();
+    usedIds.add(id);
+    return { ...pl, _id: storedId(session.user_id, id) };
+  });
 
   if (playlistsWithIds.length > 0) {
-    await batchChunked(env.DB, playlistsWithIds.map(pl =>
+    await batchChunked(env.DB, playlistsWithIds.map((pl, i) =>
       env.DB.prepare('INSERT INTO playlists (id, user_id, tracker_id, name, cover, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(pl._id, session.user_id, GLOBAL, pl.name, pl.cover ?? null, now, now)
+        .bind(pl._id, session.user_id, GLOBAL, pl.name, pl.cover ?? null, now + i, now)
     ));
 
     const songStmts = playlistsWithIds.flatMap(pl =>

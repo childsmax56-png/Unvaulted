@@ -14,6 +14,8 @@ import { CUSTOM_IMAGES, ALBUM_DESCRIPTIONS , Img} from '../utils';
 import { useIsClamped } from '../hooks/useIsClamped';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFromLinks } from '../rooms/fromView';
 import { NoteButton } from './NoteButton';
 import { makeEntryKey, makeEraKey, baseEraName } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
@@ -313,6 +315,7 @@ export function ReleasedView({ eras, releasedData, searchQuery, spotifyLoggedIn,
               <span className="text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20">
                 Released
               </span>
+              <ListenTogetherButton variant="pill" title={selectedGroup.eraName} songs={filteredTracks.flatMap(t => roomSongsFromLinks(t.Name.split('\n')[0], parseLinks(t['Link(s)'] ?? t.Links ?? t.Link ?? '').map(l => l.url), selectedGroup.eraName))} />
               <CommentButton
                 tracker={activeConfig.slug}
                 entryKey={makeEraKey(selectedGroup.eraName)}
@@ -478,6 +481,7 @@ export function ReleasedView({ eras, releasedData, searchQuery, spotifyLoggedIn,
                         isCurrentlyPlaying={false}
                       />
                     )}
+                    <ListenTogetherButton title={mainName} songs={roomSongsFromLinks(mainName, links.map(l => l.url), selectedGroup.eraName)} />
                     <CommentButton
                       tracker={activeConfig.slug}
                       entryKey={makeEntryKey('Released', selectedGroup.eraName, mainName)}
