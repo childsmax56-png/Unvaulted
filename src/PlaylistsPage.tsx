@@ -53,7 +53,7 @@ function fileToCover(file: File): Promise<string> {
 
 // Build a playable Song (with a synthetic Era) from a stored playlist entry so a
 // globally-mixed playlist plays cross-tracker without loading that tracker.
-function entryToSong(entry: PlaylistSong): Song {
+export function entryToSong(entry: PlaylistSong): Song {
   const art = songArtwork(entry);
   const era: Era = { name: entry.eraName || '', image: art, data: {} };
   const s: any = { ...(entry.song || {}) };

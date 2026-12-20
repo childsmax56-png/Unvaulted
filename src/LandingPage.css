@@ -175,8 +175,10 @@
 }
 
 /* ── Playlists + listen together ───────────────────────── */
-/* The trackers' playlists panel, in a fixed-height box that scrolls inside. */
-.lp-playlists { height: min(560px, 75vh); border: 1px solid var(--lp-line); border-radius: var(--lp-radius); overflow: hidden; }
+.lp-tile-cover { position: absolute; inset: 0; }
+.lp-tile-cover img { width: 100%; height: 100%; object-fit: cover; }
+.lp .lp-tile-img .lp-tile-play { inset: auto 0 0 auto; width: auto; }
+.lp-tile-more { color: var(--lp-gold); }
 .lp-together { max-width: 420px; }
 .lp-panel { min-width: 0; }
 .lp-panel > h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 6px; }
