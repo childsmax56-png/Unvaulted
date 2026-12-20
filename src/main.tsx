@@ -35,6 +35,7 @@ import { AdminPage } from './AdminPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
 import { GlobalPlaylistProvider } from './GlobalPlaylistContext.tsx';
 import { GlobalMiniPlayer } from './player/GlobalMiniPlayer.tsx';
+import { GlobalPlayer } from './player/GlobalPlayer.tsx';
 import { GlobalSpotifyHost } from './player/GlobalSpotifyHost.tsx';
 
 // Top-level path segments that are app routes, not trackers. Anything else is a
@@ -65,7 +66,10 @@ function GlobalPlayerMount() {
   // routes (and the landing page) show the standalone mini player.
   const onArtistRoute = !!firstSegment && !RESERVED_TOP_SEGMENTS.has(firstSegment);
   if (onArtistRoute) return null;
-  return <><GlobalSpotifyHost /><GlobalMiniPlayer /></>;
+  // Rooms drive playback themselves and keep the simple mini player; everywhere
+  // else gets the trackers' full player.
+  const inRoom = firstSegment === 'rooms';
+  return <><GlobalSpotifyHost />{inRoom ? <GlobalMiniPlayer /> : <GlobalPlayer />}</>;
 }
 
 // Mounts the shared tracker <App> for a community (DB-backed) tracker after

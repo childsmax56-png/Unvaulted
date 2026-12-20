@@ -11,7 +11,7 @@ import { ArtImage } from './components/ArtGallery';
 import { eraArtwork } from './eraArtwork';
 import * as audioStore from './player/audioStore';
 import { isSpotifyLoggedIn } from './spotify';
-import { handleDownloadFile, prepareAudioDownload, type SongMeta, buildArtistTag, buildTitleTag, buildDownloadName, ALBUM_RELEASE_DATES, createSlug, pixeldrainProxyUrl } from './utils';
+import { handleDownloadFile, prepareAudioDownload, type SongMeta, buildArtistTag, buildTitleTag, buildDownloadName, ALBUM_RELEASE_DATES, createSlug, pixeldrainProxyUrl, formatTextWithTags } from './utils';
 import { useSettings } from './SettingsContext';
 import { ListenTogetherButton } from './rooms/ListenTogetherButton';
 import { playlistToRoomSongs } from './rooms/listenTogether';
@@ -391,7 +391,7 @@ export function PlaylistsPanel({ embedded = false, onPlaySongs, className }: {
   };
 
   const isFav = (p: UserPlaylist) => p.id === FAVORITES_ID;
-  // Leave room for the fixed GlobalMiniPlayer so the last rows can scroll into view.
+  // Leave room for the fixed global player so the last rows can scroll into view.
   const audio = audioStore.useAudioState();
   // (A spacer, not padding: bottom padding on these flex-row scroll containers
   // doesn't count toward their height, so it never cleared the player.)
@@ -556,7 +556,7 @@ export function PlaylistsPanel({ embedded = false, onPlaySongs, className }: {
                         <div className="flex-1 min-w-0 pr-4">
                           <div className="text-sm font-medium truncate flex items-center gap-1.5">
                             {entry.url && spotifyEmbedUrl(entry.url) && <SiSpotify className="w-3 h-3 shrink-0 text-[#1DB954]" title="Plays via Spotify" />}
-                            <span className="truncate">{entry.songName}</span>
+                            <div className="truncate min-w-0">{formatTextWithTags(entry.songName.split('\n')[0])}</div>
                           </div>
                           <div className="text-[10px] text-white/40 mt-0.5 truncate">{entry.artist ? `${entry.artist} • ` : ''}{entry.eraName}</div>
                         </div>

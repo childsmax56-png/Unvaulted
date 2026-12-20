@@ -206,9 +206,12 @@ export function useSpotify(enabled: boolean): { state: SpotifyState; controls: S
       const deviceId = deviceIdRef.current;
       if (!deviceId) return false;
       try {
+        // Albums and playlists play as a context; `uris` only takes tracks
+        // (Spotify rejects an album URI there).
+        const body = /^spotify:(album|playlist):/.test(uri) ? { context_uri: uri } : { uris: [uri] };
         const res = await spotifyRequest(`/me/player/play?device_id=${deviceId}`, {
           method: 'PUT',
-          body: JSON.stringify({ uris: [uri] }),
+          body: JSON.stringify(body),
         });
         return res.ok;
       } catch {

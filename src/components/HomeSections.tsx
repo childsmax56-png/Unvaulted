@@ -11,7 +11,7 @@ import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
 import { cleanRoomCode, useLiveRooms } from '../rooms/ListenTogetherDialog';
 import { openListenTogether, toRoomSong, toRoomSongs } from '../rooms/listenTogether';
 import { PAGE_ACCENT, PlaylistsPanel } from '../PlaylistsPage';
-import { Img } from '../utils';
+import { formatTextForNotification, formatTextWithTags, Img } from '../utils';
 import { yeditPath } from '../yedits';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 
@@ -52,7 +52,9 @@ function SongTile({ song, onPlay }: { song: RecSong; onPlay: () => void }) {
   const audio = audioStore.useAudioState();
   const current = audio.currentSong?.url === song.url;
   const playing = current && audio.isPlaying;
-  const title = displayTitle(song.name);
+  // The trackers show tag emoji (⭐, ✨, …) as text tags like BEST OF.
+  const firstLine = song.name.split('\n')[0];
+  const title = formatTextForNotification(firstLine, false);
   const room = toRoomSong(song);
   return (
     <div className="lp-tile" role="listitem">
@@ -62,7 +64,7 @@ function SongTile({ song, onPlay }: { song: RecSong; onPlay: () => void }) {
           <span>{playing ? <Pause size={18} /> : <Play size={18} />}</span>
         </button>
       </div>
-      <div className={`lp-tile-title${current ? ' current' : ''}`} title={title}>{title}</div>
+      <div className={`lp-tile-title${current ? ' current' : ''}`} title={title}>{formatTextWithTags(firstLine)}</div>
       <Link className="lp-tile-sub" to={`/${song.tracker}`}>{song.artist}</Link>
       <div className="lp-tile-row">
         <div className="lp-tile-why" title={song.reason}>{song.reason}</div>

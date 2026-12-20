@@ -16,7 +16,7 @@ import { loadStarterFeed, readFavoriteTrackers, displayTitle } from './homeFeed'
 import { AddToPlaylistButton } from './components/AddToPlaylistButton';
 import { ListenTogetherButton } from './rooms/ListenTogetherButton';
 import { toRoomSongs } from './rooms/listenTogether';
-import { Img } from './utils';
+import { formatTextWithTags, Img } from './utils';
 
 const ACCENT = '#7C5CFF';
 
@@ -229,7 +229,7 @@ export function ForYouPage() {
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full mb-3 text-[11px] font-semibold" style={{ background: `${ACCENT}22`, color: ACCENT, border: `1px solid ${ACCENT}44` }}>
                     <Sparkles className="w-3 h-3" /> {song.reason}
                   </div>
-                  <h2 className="text-xl font-black tracking-tight leading-tight truncate">{displayTitle(song.name)}</h2>
+                  <h2 className="text-xl font-black tracking-tight leading-tight truncate">{formatTextWithTags(song.name.split('\n')[0])}</h2>
                   <p className="text-sm text-white/60 mt-1 truncate">{song.artist} • {song.eraName}</p>
                 </div>
               </div>
