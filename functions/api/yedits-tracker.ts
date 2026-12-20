@@ -1,4 +1,5 @@
 import { fetchSheetRowImages } from './[artist]/_htmlview';
+import { getAuthUser, isYeditsAdmin } from './_yedits-auth';
 
 // GET /api/yedits-tracker?tab=kanye|others|additional
 //
@@ -12,7 +13,9 @@ import { fetchSheetRowImages } from './[artist]/_htmlview';
 // divider rows give each comp its category (Kanye tab) or artist (other tabs),
 // and "↳ V1:" rows are attached to the comp above them as older versions.
 //
-// Results are cached at the edge for CACHE_TTL; ?fresh=1 skips the cache.
+// Results are cached at the edge for CACHE_TTL; ?fresh=1 skips the cache, but
+// only for a yedits admin (Authorization: Bearer <token>) or a local dev server,
+// since every fresh read hits Google and can rewrite the R2 backup.
 //
 // Backups, in case the sheet is taken down or its layout breaks the parser:
 //   1. every good read is saved to R2 (ARCHIVE_PREFIX/<tab>.json), and
@@ -276,9 +279,25 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
   if (url.searchParams.has('home')) return homeResponse(context);
   const tabKey = url.searchParams.get('tab') ?? 'kanye';
-  if (!TABS[tabKey]) return Response.json({ error: 'Unknown tab' }, { status: 400 });
-  return tabResponse(context, tabKey, url.searchParams.get('fresh') === '1');
+  // Own keys only: "toString", "constructor" and the like are not tabs.
+  if (!Object.hasOwn(TABS, tabKey)) return Response.json({ error: 'Unknown tab' }, { status: 400 });
+  const fresh = url.searchParams.get('fresh') === '1' && await mayReadFresh(context);
+  return tabResponse(context, tabKey, fresh);
 };
+
+// Anyone else asking for ?fresh=1 just gets the cached copy.
+async function mayReadFresh(context: Ctx): Promise<boolean> {
+  const { hostname } = new URL(context.request.url);
+  if (hostname === 'localhost' || hostname === '127.0.0.1') return true;
+  const token = context.request.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/)?.[1];
+  if (!token || !context.env.DB) return false;
+  try {
+    const user = await getAuthUser(token);
+    return !!user && await isYeditsAdmin(context.env.DB, user.id, user.email);
+  } catch {
+    return false;
+  }
+}
 
 type Ctx = Parameters<PagesFunction<Env>>[0];
 

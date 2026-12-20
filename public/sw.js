@@ -203,6 +203,10 @@ async function megaStream(request, folder, node, params) {
       'Content-Length': String(end - start + 1),
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'no-store',
+      // The bytes are whatever the MEGA file holds, served from our origin:
+      // as with functions/api/_safeMedia.ts, never let them run as a page.
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
     };
     if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
     return new Response(body, { status: range ? 206 : 200, headers });
