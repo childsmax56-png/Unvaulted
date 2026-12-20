@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   RefreshCw, LogIn, LogOut, User, X, ShieldCheck, Search, Settings as SettingsIcon, Menu, LayoutGrid,
   History, Mic, Archive, Scissors, Radio, ListMusic, Users, BarChart3, FileSpreadsheet, SquarePlus,
-  Layers, Headphones, Download, Star, MoreHorizontal, Link as LinkIcon, Check,
+  Layers, Headphones, Download, Star, MoreHorizontal, Link as LinkIcon, Check, Trophy,
   type LucideIcon,
 } from 'lucide-react';
 import { ARTIST_LIST } from './artists/registry';
@@ -727,6 +727,7 @@ interface NavLink { href?: string; action?: () => void; label: string; icon: Luc
 
 const NAV: Record<string, NavLink> = {
   changelog: { href: '/changes', label: 'Changelog', icon: History },
+  mostplayed: { href: '/most-played', label: 'Most played', icon: Trophy },
   producers: { href: '/producers', label: 'Producers & features', icon: Mic },
   archive:   { href: '/archive', label: 'Tracker archive', icon: Archive },
   yedits:    { href: '/yedits', label: 'Yedits', icon: Scissors },
@@ -742,7 +743,7 @@ const NAV: Record<string, NavLink> = {
 
 const NAV_GROUPS: { label: string; items: NavLink[] }[] = [
   { label: 'Listen', items: [NAV.foryou, NAV.yedits, NAV.playlists, NAV.rooms, NAV.stats] },
-  { label: 'Browse', items: [NAV.changelog, NAV.producers, NAV.archive] },
+  { label: 'Browse', items: [NAV.mostplayed, NAV.changelog, NAV.producers, NAV.archive] },
   { label: 'Make', items: [NAV.mytracker, NAV.build, NAV.tierlist] },
   { label: 'Play', items: [NAV.leakle] },
 ];

@@ -17,7 +17,8 @@ import axios from 'axios';
 import { isMegaTrackUrl, megaTrackStreamUrl } from './megaStream';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Song, Era } from '../types';
-import { parseArtistFromSong } from '../lastfm';
+import { parseArtistFromSong, cleanTrackName, cleanAlbumName } from '../lastfm';
+import { recordSongPlay } from '../songPlays';
 import { pixeldrainProxyBase, isChallengeGatedAudioHost, fixMzstaticUrl, needsPageResolve, resolveImbbUrl } from '../utils';
 import { activeConfig } from '../artists/activeConfig';
 import { sheetCoverFor } from './sheetCovers';
@@ -143,6 +144,7 @@ export function getAudioEl(): HTMLAudioElement | null {
 
   el.addEventListener('timeupdate', () => {
     if (!el) return;
+    trackSongPlay(el);
     setState({ currentTime: el.currentTime });
     maybeAdvanceBeforeEnd(el);
   });
@@ -511,6 +513,49 @@ export function setVolume(v: number) {
   const a = getAudioEl();
   if (a) a.volume = v;
   setState({ volume: v });
+}
+
+// --- Global play count (most played leaderboard, functions/api/song-plays) --
+// Lives here rather than in <App> so a play counts wherever it was started:
+// a tracker, For you, playlists or the leaderboard itself. A play counts once
+// it's past halfway or 4 minutes in (the scrobble rule) AND at least 30
+// seconds were actually heard, so restoring a half-played song on reload or
+// seeking to the end doesn't count.
+const PLAY_MIN_HEARD_SEC = 30;
+let playCountSong: Song | null = null;
+let playCountHeard = 0;
+let playCountLastTime = 0;
+let playCountDone = false;
+
+function trackSongPlay(el: HTMLAudioElement): void {
+  const song = state.currentSong;
+  if (!song || state.activePlayer !== 'audio') return;
+  if (song !== playCountSong) {
+    playCountSong = song;
+    playCountHeard = 0;
+    playCountDone = false;
+    playCountLastTime = el.currentTime;
+    return;
+  }
+  const t = el.currentTime;
+  const delta = t - playCountLastTime;
+  playCountLastTime = t;
+  // Only normal forward playback counts as heard; seeks jump by more.
+  if (!el.paused && delta > 0 && delta < 2) playCountHeard += delta;
+  if (playCountDone) return;
+  const dur = el.duration;
+  if (!(dur > 30) || playCountHeard < PLAY_MIN_HEARD_SEC) return;
+  if (!(t > dur / 2 || t > 240)) return;
+  const tracker = state.currentTracker || activeConfig.slug;
+  const eraName = (song as any).realEra?.name || state.currentEra?.name || '';
+  const baseName = song.name.replace(/ \[Fake\]$/i, '');
+  if (!tracker || !baseName) return;
+  playCountDone = true;
+  recordSongPlay({
+    artistSlug: tracker,
+    eraName: cleanAlbumName(eraName).replace(/ \[Fake\]$/i, ''),
+    track: cleanTrackName(baseName, song.extra, true, false, false),
+  });
 }
 
 // Load and play an already-resolved audio stream. App's handlePlaySong calls

@@ -28,6 +28,7 @@ import { PlaylistsPage } from './PlaylistsPage.tsx';
 import { ProducersPage } from './ProducersPage.tsx';
 import { TrackerArchivePage } from './TrackerArchivePage.tsx';
 import { ChangesPage } from './ChangesPage.tsx';
+import { MostPlayedPage } from './MostPlayedPage.tsx';
 import { AlertsPage } from './AlertsPage.tsx';
 import { ListenTogetherDialog } from './rooms/ListenTogetherDialog.tsx';
 import { RoomPage } from './RoomPage.tsx';
@@ -44,6 +45,7 @@ const RESERVED_TOP_SEGMENTS = new Set([
   'my-tracker', 'game', 'guess', 'yedits', 'yeditsgold', 'listening', 'tierlist',
   'terms', 'privacy', 'download', 'create-tracker', 'community', 'playlists',
   'foryou', 'admin', 'u', 'producers', 'archive', 'changes', 'alerts', 'rooms',
+  'most-played',
 ]);
 
 // iOS WebKit doesn't always clamp/reset the window scroll on client-side route
@@ -186,6 +188,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/archive/:tab" element={<SafeTop><TrackerArchivePage /></SafeTop>} />
           <Route path="/changes" element={<SafeTop><ChangesPage /></SafeTop>} />
           <Route path="/changes/:slug" element={<SafeTop><ChangesPage /></SafeTop>} />
+          <Route path="/most-played" element={<SafeTop><MostPlayedPage /></SafeTop>} />
+          <Route path="/most-played/:slug" element={<SafeTop><MostPlayedPage /></SafeTop>} />
           <Route path="/alerts" element={<SafeTop><AlertsPage /></SafeTop>} />
           {/* The old lobby: rooms now start from any song, album or video. */}
           <Route path="/rooms" element={<Navigate to="/" replace />} />
