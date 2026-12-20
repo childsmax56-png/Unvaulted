@@ -454,6 +454,14 @@ const SHEET_SOURCES: Record<string, SheetSource> = {
       stems: '546408943',
       tracklists: '179600863',
     },
+    // Link cells are "Download" / "Stream" labels over hyperlinks, which the CSV
+    // export drops (every song came out unplayable): read them via the Sheets API.
+    apiTitles: {
+      '1466156873': 'Unreleased',
+      '206286767': 'Released',
+      '336463588': 'Recent',
+      '546408943': 'Stems',
+    },
   },
   smokegold: {
     sheetId: '1-Kd8molYeR1WpmWR81DqmSCGng3g-AVmZfgd752kh3M',
@@ -1089,6 +1097,54 @@ const CANONICAL_COLUMNS = new Set([
 // recent: some sheets suffix the link header with a hint ("Link(s)\n(for 1+ links, ...)").
 const CANONICALIZED_TABS = new Set(Object.keys(HEADER_ALIASES_TAB).concat('stems', 'recent'));
 
+// Tabs read as one object per row, keyed by the header row's names.
+const ROW_TABS = new Set(['released', 'recent', 'stems', 'misc', 'fakes']);
+
+function headerIndex(rows: string[][]): number {
+  const h = rows.findIndex(r => ['era', 'year', 'row', 'album', 'title'].includes((r[0] ?? '').trim().toLowerCase()));
+  return h === -1 ? 0 : h;
+}
+
+// A header row names its song column (Name / Title / Track) somewhere near the top.
+function hasHeaderRow(csv: string): boolean {
+  return splitCSVRows(csv).slice(0, 6).some(r => r.some(c => /^\s*(name|title|track)\b/i.test(c)));
+}
+
+// The views read a tab's links from "Link(s)". Some sheets split them over other
+// columns instead — uzigold Released "Streaming Links" + "Download Links", macgold
+// Stems "Download Hyperlinks" + "Streaming Hyperlinks", aapgold Released
+// "Download / Link(s)", juicegold Fakes "Main Link" + "Alternate Links". Build
+// "Link(s)" from them: download links first (they play), alternates last. Fakes
+// and Recent read the cell as one URL, so they get the first column's only.
+const MULTI_LINK_TABS = new Set(['released', 'stems', 'misc']);
+function ensureLinkColumn(tab: string, csv: string): string {
+  if (!ROW_TABS.has(tab)) return csv;
+  const rows = splitCSVRows(csv);
+  const h = headerIndex(rows);
+  const header = rows[h];
+  if (!header || header.some(c => c.trim() === 'Link(s)')) return csv;
+  if (tab === 'released' && header.some(c => /^(Links|Link)$/.test(c.trim()))) return csv;
+  const rank = (c: string) => (/alternate/i.test(c) ? 3 : /download|main/i.test(c) ? 0 : /stream/i.test(c) ? 1 : 2);
+  const cols = header
+    .map((c, i) => ({ c: c.replace(/\s+/g, ' ').trim(), i }))
+    .filter(({ c }) => /\blinks?\b|\blink\(s\)|hyperlinks?/i.test(c))
+    .sort((a, b) => rank(a.c) - rank(b.c));
+  if (!cols.length) return csv;
+  const use = MULTI_LINK_TABS.has(tab) ? cols : cols.slice(0, 1);
+  rows[h] = [...header, 'Link(s)'];
+  for (let r = h + 1; r < rows.length; r++) {
+    const urls: string[] = [];
+    for (const { i } of use) {
+      for (const line of (rows[r][i] ?? '').split('\n')) {
+        const u = line.trim();
+        if (/^https?:\/\//i.test(u) && !urls.includes(u)) urls.push(u);
+      }
+    }
+    rows[r] = [...rows[r], urls.join('\n')];
+  }
+  return joinCSVRows(rows);
+}
+
 function canonicalizeLiveHeaders(tab: string, csv: string): string {
   if (!CANONICALIZED_TABS.has(tab)) return csv;
   const rows = splitCSVRows(csv);
@@ -1100,6 +1156,11 @@ function canonicalizeLiveHeaders(tab: string, csv: string): string {
   // Some sheets leave the era column's header blank (yzygold Art: " ") — the
   // views group rows by row.Era, so name it.
   let changed = false;
+  // A stray character typed over the era header ("]" in tydollagold Misc, "R" in
+  // trippiegold Recent) loses the Era column; the views group rows by row.Era.
+  if (header[0]?.trim() && !/[a-z]{2}/i.test(header[0]) && /^\s*name\b/i.test(header[1] ?? '') && !header.some(c => c.trim() === 'Era')) {
+    header[0] = '';
+  }
   if (!header[0]?.trim() && header.some(c => /^\s*name\b/i.test(c)) && !header.some(c => c.trim() === 'Era')) {
     header[0] = 'Era';
     changed = true;
@@ -1242,7 +1303,12 @@ export async function resolveTrackerCsv(
       if (renames) text = renameLiveHeaders(text, renames);
       let csv = tab === 'unreleased'
         ? await mergeExtraUnreleasedTabs(artist, text, apiKey)
-        : canonicalizeLiveHeaders(tab, text);
+        : ensureLinkColumn(tab, canonicalizeLiveHeaders(tab, text));
+      if (ROW_TABS.has(tab) && !hasHeaderRow(csv)) {
+        // The editors deleted or overwrote the header row (d4vdgold/jayzgold Fakes):
+        // every row would be read as if the first song were the column names.
+        throw new Error('live tab has no header row');
+      }
       if (tab === 'unreleased') csv = fixUnreleasedHeaders(csv);
       if (tab === 'unreleased' && UNWRAP_SONG_ERA_ARTISTS.has(artist)) csv = unwrapSongEraCells(csv);
       return { text: csv, source: src.apiTitles?.[src.gids[tab]] ? 'sheets-api' : 'live', liveConfigured: true };

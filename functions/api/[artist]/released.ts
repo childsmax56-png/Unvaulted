@@ -40,6 +40,10 @@ export const onRequestGet: PagesFunction = async (context) => {
     if (out['Era'] === undefined && out['Rel. Era'] !== undefined) {
       out = { ...out, Era: out['Rel. Era'] };
     }
+    // uzigold spells them out: "Release Era" / "Recording Era".
+    if (out['Era'] === undefined && out['Release Era'] !== undefined) {
+      out = { ...out, Era: out['Release Era'] };
+    }
     if (out['Type'] === undefined && out['Release Date'] !== undefined && out['Date'] !== undefined) {
       out = { ...out, Type: out['Release Date'], 'Release Date': out['Date'] };
     }
@@ -48,10 +52,19 @@ export const onRequestGet: PagesFunction = async (context) => {
   // Stamp each song with its subera banner before the banner rows (no Type) are filtered out.
   const nameKey = Object.keys(rows[0] ?? {}).find(k => k.startsWith('Name')) ?? 'Name';
   const { suberas } = classifySuberaRows(rows, { nameKey });
+  // Some sheets have no Type column at all (denzelgold, icecubegold, macgold), and
+  // the Type filter below would drop every row. There, a song row is one with an
+  // era and a name whose era cell isn't a header's file counts.
+  const hasType = rows.some(r => r['Type'] !== undefined);
+  const untypedSong = (row: Record<string, string>): boolean => {
+    const era = (row['Era'] ?? '').trim();
+    return !!era && !era.includes('\n') && !!(row[nameKey] ?? '').trim()
+      && Object.entries(row).some(([k, v]) => k !== 'Era' && k !== nameKey && /^https?:\/\/|\d{4}/.test((v ?? '').trim()));
+  };
   const filtered = rows
     .map((row, i) => ({
       ...row,
-      Type: normalizeType(row['Type'] || ''),
+      Type: hasType ? normalizeType(row['Type'] || '') : untypedSong(row) ? 'Other' : '',
       ...(suberas[i] ? { subera: suberas[i]!.name, subera_note: suberas[i]!.note ?? '' } : {}),
     }))
     .filter(row => VALID_TYPES.has(row['Type']));
