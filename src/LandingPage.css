@@ -175,7 +175,9 @@
 }
 
 /* ── Playlists + listen together ───────────────────────── */
-.lp-panels { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; }
+/* The trackers' playlists panel, in a fixed-height box that scrolls inside. */
+.lp-playlists { height: min(560px, 75vh); border: 1px solid var(--lp-line); border-radius: var(--lp-radius); overflow: hidden; }
+.lp-together { max-width: 420px; }
 .lp-panel { min-width: 0; }
 .lp-panel > h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 6px; }
 .lp-panel > p { color: var(--lp-muted); font-size: 13px; margin: 0 0 12px; }
@@ -262,7 +264,6 @@
 .lp-tabbar, .lp-sheet, .lp-scrim { display: none; }
 
 @media (max-width: 1100px) {
-  .lp-panels { grid-template-columns: 1fr; gap: 28px; }
 }
 
 @media (max-width: 760px) {

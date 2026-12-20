@@ -1,16 +1,16 @@
 // The top of the homepage: For you, yedits, playlists and listening together,
 // then the wheel of most viewed trackers. Styles are in LandingPage.css.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Heart, ListMusic, Pause, Play, Plus, Star, Users } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, Plus, Star, Users } from 'lucide-react';
 import type { ArtistConfig } from '../artists/types';
-import { FAVORITES_ID, useGlobalPlaylists } from '../GlobalPlaylistContext';
 import { displayTitle, interleave, loadHomeFeed, loadRecentYedits, loadTrackerYedits, mixFeed, type FeedItem, type FeedSources, type RecentYedit } from '../homeFeed';
 import * as audioStore from '../player/audioStore';
 import type { RecSong } from '../recommendations';
 import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
 import { cleanRoomCode, useLiveRooms } from '../rooms/ListenTogetherDialog';
 import { openListenTogether, toRoomSong, toRoomSongs } from '../rooms/listenTogether';
+import { PAGE_ACCENT, PlaylistsPanel } from '../PlaylistsPage';
 import { Img } from '../utils';
 import { yeditPath } from '../yedits';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
@@ -185,33 +185,19 @@ export function DiscoverSections({ favorites, popular, onSignIn, signedIn }: {
 
 // --- Playlists + listen together --------------------------------------------------
 
+// The same playlists panel the trackers show as a tab, right on the homepage:
+// the list on the left, the open playlist on the right (one at a time on phones).
 export function PlaylistsSection() {
-  const { playlists } = useGlobalPlaylists();
   return (
-    <section aria-label="Playlists" className="lp-panel lp-panel-wide">
+    <section aria-label="Playlists" className="lp-section">
       <div className="lp-section-head">
         <h2>Playlists</h2>
-        <div className="lp-section-right lp-head-links"><Link to="/playlists">See all <ArrowRight size={14} /></Link></div>
+        <span className="lp-section-sub lp-hide-sm">Your playlists and favorites from every tracker</span>
+        <div className="lp-section-right lp-head-links"><Link to="/playlists">Full page <ArrowRight size={14} /></Link></div>
       </div>
-      <Rail label="Your playlists">
-        <Link className="lp-tile small" to="/playlists?new=1" role="listitem">
-          <div className="lp-tile-img"><span className="lp-tile-new"><Plus size={22} /></span></div>
-          <div className="lp-tile-title">New playlist</div>
-        </Link>
-        {playlists.map((p) => {
-          const art = p.cover || p.songs.find((s) => s.image)?.image;
-          const fav = p.id === FAVORITES_ID;
-          return (
-            <Link key={p.id} className="lp-tile small" to={`/playlists?p=${encodeURIComponent(p.id)}`} role="listitem">
-              <div className="lp-tile-img">
-                {art ? <Img src={art} w={300} alt="" /> : <span className="lp-tile-new">{fav ? <Heart size={22} /> : <ListMusic size={22} />}</span>}
-              </div>
-              <div className="lp-tile-title">{p.name}</div>
-              <div className="lp-tile-why">{p.songs.length} song{p.songs.length === 1 ? '' : 's'}</div>
-            </Link>
-          );
-        })}
-      </Rail>
+      <div className="lp-playlists" style={{ '--theme-color': PAGE_ACCENT } as CSSProperties}>
+        <PlaylistsPanel embedded className="h-full text-white flex flex-col" />
+      </div>
     </section>
   );
 }

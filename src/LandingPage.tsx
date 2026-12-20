@@ -1318,8 +1318,9 @@ export function LandingPage() {
               <>
                 <DiscoverSections favorites={favorites} popular={popularSlugs} signedIn={!!user} onSignIn={() => setShowConsent(true)} />
 
-                <div className="lp-section lp-panels">
-                  <PlaylistsSection />
+                <PlaylistsSection />
+
+                <div className="lp-section lp-together">
                   <ListenTogetherSection />
                 </div>
 

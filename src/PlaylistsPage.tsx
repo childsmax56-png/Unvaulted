@@ -23,7 +23,7 @@ function songArtwork(entry: PlaylistSong): string | undefined {
   return eraArtwork(entry.tracker, entry.eraName) || entry.image;
 }
 
-const PAGE_ACCENT = '#C9A224';
+export const PAGE_ACCENT = '#C9A224';
 
 // Downscale an uploaded image to ~512px JPEG dataURL — small enough to store in
 // localStorage and sync in the D1 `cover` TEXT column.
@@ -166,11 +166,14 @@ export function PlaylistsPage() {
   return <PlaylistsPanel />;
 }
 
-export function PlaylistsPanel({ embedded = false, onPlaySongs }: {
-  // Inside a tracker: no page header, themed to the tracker, and songs play
-  // through the tracker's own player (which also handles YouTube/SoundCloud).
+export function PlaylistsPanel({ embedded = false, onPlaySongs, className }: {
+  // Inside a tracker (or on the homepage): no page header, themed with
+  // --theme-color, and in a tracker songs play through the tracker's own player
+  // (which also handles YouTube/SoundCloud).
   embedded?: boolean;
   onPlaySongs?: (songs: Song[], index: number, shuffle: boolean) => void;
+  // Replaces the outer classes, e.g. to fill a fixed-height box.
+  className?: string;
 }) {
   const navigate = useNavigate();
   const {
@@ -397,7 +400,7 @@ export function PlaylistsPanel({ embedded = false, onPlaySongs }: {
     : null;
 
   return (
-    <div className={embedded ? 'min-h-full text-white flex flex-col' : 'min-h-screen bg-black text-white flex flex-col'}>
+    <div className={className ?? (embedded ? 'min-h-full text-white flex flex-col' : 'min-h-screen bg-black text-white flex flex-col')}>
       {/* Top bar */}
       {!embedded && (
       <div className="flex items-center gap-3 px-4 md:px-8 py-4 border-b border-white/10 shrink-0">
