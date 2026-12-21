@@ -6,6 +6,8 @@ import { Era } from '../types';
 import { createSlug, CUSTOM_IMAGES , Img, relPath, absPath, pixeldrainProxyBase} from '../utils';
 import { useSettings } from '../SettingsContext';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFromLinks } from '../rooms/fromView';
 import { NoteButton } from './NoteButton';
 import { makeEntryKey, makeEraKey, baseEraName } from '../comments';
 import { activeConfig } from '../artists/activeConfig';
@@ -531,6 +533,7 @@ function VideoRow({ entry, miniPlayerMode, activeMiniEntry, onOpenMiniPlayer, on
           {entry.links.length > 0 && !expanded && !miniPlayerMode && (
             <ExternalLink className="w-3.5 h-3.5 text-white/30" />
           )}
+          <ListenTogetherButton title={entry.name} songs={roomSongsFromLinks(entry.name, entry.links, entry.era)} />
           <CommentButton
             tracker={activeConfig.slug}
             entryKey={makeEntryKey('Videos', entry.era, entry.name)}
@@ -673,6 +676,7 @@ function EraDetailView({ eraGroup, onBack, searchQuery, miniPlayerMode, activeMi
             <span className="text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-red-500/10 text-red-400 border border-red-500/20">
               Music Videos
             </span>
+            <ListenTogetherButton variant="pill" title={eraGroup.name} songs={[...eraGroup.unreleased, ...eraGroup.released].flatMap(v => roomSongsFromLinks(v.name, v.links, eraGroup.name))} />
             <CommentButton
               tracker={activeConfig.slug}
               entryKey={makeEraKey(eraGroup.name)}

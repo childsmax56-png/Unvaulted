@@ -13,9 +13,13 @@ import { SeekBar } from './SeekBar';
 import { useSettings } from '../SettingsContext';
 import { usePlaylists } from '../PlaylistContext';
 import { activeConfig } from '../artists/activeConfig';
-import { eraArtwork } from '../eraArtwork';
+import { buildPlaylistEntry as makePlaylistEntry } from '../playlistEntry';
+import { useAudioState } from '../player/audioStore';
+import { AddToPlaylistButton } from './AddToPlaylistButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { openListenTogether, toRoomSong } from '../rooms/listenTogether';
 import { CommentsModal } from './CommentsModal';
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, Users } from 'lucide-react';
 import { QuickAccessSheet } from './QuickAccessSheet';
 
 function formatTime(seconds: number) {
@@ -50,7 +54,8 @@ export function PlayerBar({
   onOpenPerson?: (name: string) => void
 }) {
   const { settings } = useSettings();
-  const { playlists, addToPlaylist, createPlaylist } = usePlaylists();
+  const { playlists, addToPlaylist, createPlaylist, toggleInPlaylist } = usePlaylists();
+  const { currentTracker, activePlayer } = useAudioState();
   const [showMenu, setShowMenu] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
   const [showComments, setShowComments] = useState(false);
@@ -168,23 +173,19 @@ export function PlayerBar({
 
   const playlistEraName = (currentSong as any).realEra?.name || era?.name || '';
 
-  const buildPlaylistEntry = () => {
-    const cleanSong = { ...currentSong };
-    delete (cleanSong as any).realEra;
-    return {
-      songName: currentSong.name,
-      eraName: playlistEraName,
-      url: rawUrl,
-      song: cleanSong,
-      tracker: activeConfig.slug,
-      image: eraArtwork(activeConfig.slug, playlistEraName) || currentSong.image || activeConfig.logoUrl,
-      artist: activeConfig.getArtistName(playlistEraName),
-    };
-  };
+  // The song may come from another tracker (a playlist, or music carried over
+  // while browsing), so use its own slug rather than the open tracker's.
+  const songTracker = (activePlayer === 'audio' && currentTracker) || activeConfig.slug;
+  const buildPlaylistEntry = () =>
+    makePlaylistEntry(currentSong, { eraName: playlistEraName, url: rawUrl, tracker: songTracker });
+
+  const roomSong = toRoomSong(currentSong, {
+    era: playlistEraName, tracker: songTracker, artist: artistName,
+    image: artworkOverride || CUSTOM_IMAGES[playlistEraName] || era?.image,
+  });
 
   const handleAddToPlaylist = (playlistId: string) => {
-    addToPlaylist(playlistId, buildPlaylistEntry());
-    setShowPlaylistMenu(false);
+    toggleInPlaylist(playlistId, buildPlaylistEntry());
   };
 
   const handleCreatePlaylist = () => {
@@ -263,13 +264,14 @@ export function PlayerBar({
           canComment={!!(currentSong.commentKey && currentSong.commentTracker)}
           onOpenComments={() => setShowComments(true)}
           playlists={playlists.map(p => ({ id: p.id, name: p.name, hasSong: p.songs.some(s => s.songName === currentSong.name && s.url === rawUrl) }))}
-          onAddToPlaylist={id => addToPlaylist(id, buildPlaylistEntry())}
+          onAddToPlaylist={id => toggleInPlaylist(id, buildPlaylistEntry())}
           onCreatePlaylist={name => { const id = createPlaylist(name); addToPlaylist(id, buildPlaylistEntry()); }}
           onOpenSettings={onOpenSettings}
           lyricsDisabledReason={lyricsDisabledReason}
           onOpenLyrics={() => { setShowLyrics(true); setShowQueue?.(false); }}
           onOpenQueue={setShowQueue || onShowQueue ? () => { setShowLyrics(false); if (setShowQueue) setShowQueue(true); else onShowQueue?.(); } : undefined}
           onShare={era ? handleShare : undefined}
+          onListenTogether={roomSong ? () => openListenTogether({ title: titleDisplay, songs: [roomSong], position: currentTime }) : undefined}
           onDownload={downloadUrl && allowDownload ? handleDownload : undefined}
           isFavorite={isFavorite}
           onToggleFavorite={canFavorite ? toggleFavorite : undefined}
@@ -349,6 +351,24 @@ export function PlayerBar({
 
         <div className={`flex items-center justify-end gap-3 md:gap-6 col-start-2 col-end-3 row-start-1 md:flex-1 relative md:static${!settings.disableEraThemes && ERA_THEMES[era?.name ?? '']?.miniPlayer ? ' drop-shadow-[0_2px_8px_rgba(0,0,0,0.8)]' : ''}`}>
           <AirPlayButton />
+
+          <AddToPlaylistButton
+            song={currentSong}
+            eraName={playlistEraName}
+            url={rawUrl}
+            tracker={songTracker}
+            variant="player"
+            className="!w-auto !hidden md:!flex"
+          />
+          {roomSong && (
+            <ListenTogetherButton
+              title={titleDisplay}
+              songs={[roomSong]}
+              position={() => currentTime}
+              variant="player"
+              className="!w-auto !hidden md:!flex"
+            />
+          )}
 
           <button 
             onClick={() => {
@@ -530,6 +550,14 @@ export function PlayerBar({
                 >
                   <ListMusic className="w-4 h-4" /> Add to Playlist
                 </button>
+                {roomSong && (
+                  <button
+                    onClick={() => { setShowMenu(false); openListenTogether({ title: titleDisplay, songs: [roomSong], position: currentTime }); }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors cursor-pointer text-left"
+                  >
+                    <Users className="w-4 h-4" /> Listen Together
+                  </button>
+                )}
                 <button
                   onClick={handleShare}
                   className="w-full flex items-center gap-3 px-4 py-2 text-sm text-white/70 hover:text-white hover:bg-white/5 transition-colors cursor-pointer text-left"

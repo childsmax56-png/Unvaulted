@@ -1,3 +1,5 @@
+import { isRasterImageType, hardenMediaHeaders } from './_safeMedia';
+
 // Small CORS image proxy used by the Tier List image export. Canvas.toBlob()
 // taints (and throws) on cross-origin cover art unless the image is served with
 // CORS headers. Cover hosts (ibb.co, imgur, etc.) don't send them, so we fetch
@@ -49,10 +51,12 @@ async function proxy(target: URL, method: 'GET' | 'HEAD'): Promise<Response> {
     redirect: 'follow',
   });
   const contentType = upstream.headers.get('content-type') ?? '';
-  if (!upstream.ok || !contentType.startsWith('image/')) {
+  // Raster images only: an SVG served from our origin can run script.
+  if (!upstream.ok || !isRasterImageType(contentType)) {
+    upstream.body?.cancel().catch(() => {});
     return new Response('Not an image', { status: 415, headers: CORS });
   }
-  const headers = new Headers(CORS);
+  const headers = hardenMediaHeaders(new Headers(CORS));
   headers.set('Content-Type', contentType);
   headers.set('Cache-Control', 'public, max-age=86400');
   const len = upstream.headers.get('content-length');

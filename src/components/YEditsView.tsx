@@ -1,18 +1,29 @@
 import { motion, AnimatePresence } from 'motion/react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Play, Volume2, Download, Loader2, FlipHorizontal2, Upload, X, Trash2, ImagePlus, Plus, Pencil, Share2, RefreshCw, FileEdit, Music2, Link, PackageOpen, ListOrdered, ArrowUp, ArrowDown, GripVertical } from 'lucide-react';
+import { ArrowLeft, Play, Volume2, Download, Loader2, FlipHorizontal2, Upload, X, Trash2, ImagePlus, Plus, Pencil, Share2, RefreshCw, FileEdit, Music2, Link, PackageOpen, ListOrdered, ArrowUp, ArrowDown, GripVertical, Shuffle, Users } from 'lucide-react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import JSZip from 'jszip';
-import { Song, Era } from '../types';
 import { ARTIST_LIST } from '../artists/registry';
 import { LABEL_GROUPS, LABEL_NAME, ALBUMS as LABEL_ALBUMS } from '../labelContent';
-import { Img, sanitizeFilename, runWithConcurrencyLimit } from '../utils';
+import { Img, sanitizeFilename, runWithConcurrencyLimit, handleDownloadFile, pixeldrainProxyUrl } from '../utils';
+import * as audioStore from '../player/audioStore';
+import type { CatalogSong } from '../trackerCatalog';
+import { getArtistConfig } from '../artists/registry';
+import {
+  YEDITS_TRACKER, albumTracks, fetchYeditsList, parseGroups, trackerSongId, yeditPath,
+  type AlbumMeta, type TrackerSong, type YEditsGroup, type YeditSong, type YeditsList,
+} from '../yedits';
+import { onAuthChange } from '../authEvents';
+import { makeEntryKey } from '../comments';
+import { toRoomSongs } from '../rooms/listenTogether';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { AddToPlaylistButton } from './AddToPlaylistButton';
+import { CommentButton } from './CommentButton';
+import { TrackerSongPicker } from './TrackerSongPicker';
 import { NoteButton } from './NoteButton';
 import { useDownloadManager } from '../DownloadManagerContext';
 
 interface VGUser { id: string; username: string; email: string; }
-
-const AUDIO_EXTS = /\.(mp3|m4a|wav|ogg|flac|aac)$/i;
 
 // File-picker `accept` for audio inputs. A bare `accept="audio/*"` breaks song
 // selection on mobile: Android's system audio picker only surfaces
@@ -22,8 +33,6 @@ const AUDIO_EXTS = /\.(mp3|m4a|wav|ogg|flac|aac)$/i;
 // picker, so users can actually pick their tracks. Keep `audio/*` first so
 // desktop still filters sensibly.
 const AUDIO_ACCEPT = 'audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac,.opus,.aiff,.aif,.wma,.alac';
-const IMAGE_EXTS = /\.(png|jpe?g|gif|webp)$/i;
-const BACK_COVER_FILE = /back\s*cover/i;
 
 // Creator profile that is always pinned first in the Creators row and given a
 // persistent blue glow. Matched exactly (case-sensitive) so the "Unvaulted
@@ -31,140 +40,17 @@ const BACK_COVER_FILE = /back\s*cover/i;
 const PINNED_CREATOR = 'Unvaulted Records';
 const isPinnedCreator = (name: string) => name === PINNED_CREATOR;
 
-interface AlbumMeta {
-  sourceArtist?: string;
-  sourceEra?: string;
-  description?: string;
-  samplyUrl?: string;
-  untitledUrl?: string;
-  allowDownload?: boolean;
-  songs?: Record<string, { displayName?: string; notes?: string }>;
-  // Explicit track order, as a list of R2 filenames. Tracks not listed here
-  // (e.g. newly added ones) fall to the end in their natural order.
-  trackOrder?: string[];
-}
+const EXT_BY_TYPE: Record<string, string> = {
+  'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/x-m4a': '.m4a', 'audio/wav': '.wav', 'audio/x-wav': '.wav',
+  'audio/flac': '.flac', 'audio/ogg': '.ogg', 'audio/aac': '.aac',
+};
 
-// Derives the R2 filename for a song from its /api/yedits-file URL.
-function songFilename(song: Song): string {
-  if (!song.url) return '';
-  const key = decodeURIComponent(song.url.replace('/api/yedits-file?key=', ''));
-  return key.split('/').pop() ?? '';
-}
-
-// Reorders songs to match an explicit list of filenames; unlisted tracks keep
-// their natural order after the listed ones (Array.sort is stable).
-function applyTrackOrder(songs: Song[], order: string[]): Song[] {
-  const idx = new Map(order.map((f, i) => [f, i]));
-  return [...songs].sort((a, b) => {
-    const ia = idx.get(songFilename(a)) ?? Number.MAX_SAFE_INTEGER;
-    const ib = idx.get(songFilename(b)) ?? Number.MAX_SAFE_INTEGER;
-    return ia - ib;
-  });
-}
-
-export interface YEditsGroup {
-  folderPath: string;
-  displayName: string;
-  parentName: string;
-  imageUrl?: string;
-  backCoverUrl?: string;
-  songs: Song[];
-  // Set for curated label content injected client-side (not backed by R2).
-  // These render like any group but expose no owner/upload/delete controls.
-  readOnly?: boolean;
-  untitledUrl?: string;
-}
-
-function parseGroups(keys: string[]): YEditsGroup[] {
-  const folderMap = new Map<string, { imageKey?: string; backCoverKey?: string; audioKeys: string[] }>();
-
-  for (const key of keys) {
-    const lastSlash = key.lastIndexOf('/');
-    if (lastSlash === -1) continue;
-    const folderPath = key.substring(0, lastSlash);
-    const filename = key.substring(lastSlash + 1);
-    if (!filename) continue;
-    // Skip metadata sidecar
-    if (filename === '_metadata.json') continue;
-
-    if (!folderMap.has(folderPath)) {
-      folderMap.set(folderPath, { audioKeys: [] });
-    }
-    const entry = folderMap.get(folderPath)!;
-    if (AUDIO_EXTS.test(filename)) {
-      entry.audioKeys.push(key);
-    } else if (IMAGE_EXTS.test(filename)) {
-      if (BACK_COVER_FILE.test(filename)) {
-        entry.backCoverKey = key;
-      } else {
-        entry.imageKey = key;
-      }
-    }
-  }
-
-  return Array.from(folderMap.entries())
-    .filter(([, { audioKeys }]) => audioKeys.length > 0)
-    .map(([folderPath, { imageKey, backCoverKey, audioKeys }]) => {
-      const parts = folderPath.split('/');
-      const displayName = parts[parts.length - 1].trim() || folderPath;
-      const parentName = parts.length > 1 ? parts[0].trim() : '';
-      const imageUrl = imageKey
-        ? `/api/yedits-file?key=${encodeURIComponent(imageKey)}`
-        : undefined;
-      const backCoverUrl = backCoverKey
-        ? `/api/yedits-file?key=${encodeURIComponent(backCoverKey)}`
-        : undefined;
-      const songs: Song[] = audioKeys.map(key => ({
-        name: key.split('/').pop()!.replace(/\.[^.]+$/, ''),
-        url: `/api/yedits-file?key=${encodeURIComponent(key)}`,
-      }));
-      return { folderPath, displayName, parentName, imageUrl, backCoverUrl, songs };
-    });
-}
-
-function normalizeTitle(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/\(interlude\)/gi, 'int')
-    .replace(/\(intro\)/gi, 'intro')
-    .replace(/\(outro\)/gi, 'outro')
-    .replace(/[^\w\s]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function collapseTitle(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function applyTracklistOrder(songs: Song[], tracklistText: string): Song[] {
-  const lines = tracklistText
-    .split('\n')
-    .map(l => l.replace(/^\s*\d+[\.\)]\s*/, '').trim())
-    .filter(Boolean);
-
-  const remaining = [...songs];
-  const ordered: Song[] = [];
-  for (const line of lines) {
-    const normLine = normalizeTitle(line);
-    const colLine = collapseTitle(line);
-
-    let idx = remaining.findIndex(s => normalizeTitle(s.name) === normLine);
-    if (idx === -1) idx = remaining.findIndex(s => {
-      const n = normalizeTitle(s.name);
-      return n.includes(normLine) || normLine.includes(n);
-    });
-    if (idx === -1) idx = remaining.findIndex(s => {
-      const c = collapseTitle(s.name);
-      return c === colLine || c.includes(colLine) || colLine.includes(c);
-    });
-
-    if (idx !== -1) {
-      const song = remaining.splice(idx, 1)[0];
-      ordered.push({ ...song, name: line });
-    }
-  }
-  return [...ordered, ...remaining];
+// Saves an uploaded yedit under the title it's shown with.
+function downloadUpload(song: YeditSong) {
+  const a = document.createElement('a');
+  a.href = song.url!;
+  a.download = `${sanitizeFilename(song.name)}${song.yeditId.match(/\.[a-z0-9]{2,4}$/i)?.[0] ?? ''}`;
+  a.click();
 }
 
 function getVGToken(): string | null {
@@ -267,26 +153,37 @@ function EraSelect({ artistLabel, value, onChange, disabled }: { artistLabel: st
 
 export interface ClaimInfo { userId: string; username: string; }
 
+function toTrackerSong(s: CatalogSong): TrackerSong {
+  return {
+    id: crypto.randomUUID().slice(0, 12), title: s.name, originalName: s.name, url: s.url,
+    tracker: s.tracker, era: s.era, artist: s.artist, image: s.image?.startsWith('data:') ? undefined : s.image,
+  };
+}
+
+// Where a tracker song came from, shown to whoever is editing the comp.
+const sourceLabel = (s: TrackerSong) =>
+  [s.tracker && (getArtistConfig(s.tracker)?.artistLabel ?? s.tracker), s.era].filter(Boolean).join(' · ');
+
 interface YEditsViewProps {
   searchQuery: string;
-  onPlaySong: (song: Song, era: Era, contextTracks: Song[]) => void;
-  currentSong?: Song | null;
-  isPlaying?: boolean;
+  // From the URL: an album's folder path, a creator's name, or '' for everything.
+  path: string;
+  onOpen: (path: string, replace?: boolean) => void;
   claims?: Record<string, ClaimInfo>;
   onClaim?: (profileName: string) => void;
   isAdmin?: boolean;
 }
 
-export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, claims = {}, onClaim, isAdmin = false }: YEditsViewProps) {
+export function YEditsView({ searchQuery, path, onOpen, claims = {}, onClaim, isAdmin = false }: YEditsViewProps) {
+  const { currentSong, isPlaying } = audioStore.useAudioState();
   const { startJob, updateJob, startItem, finishItem, finishJob } = useDownloadManager();
-  const [keys, setKeys] = useState<string[]>([]);
+  const [list, setList] = useState<YeditsList>({ keys: [], comps: {} });
+  const keys = list.keys;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedGroup, setSelectedGroup] = useState<YEditsGroup | null>(null);
-  const [selectedCreator, setSelectedCreator] = useState<string | null>(null);
   const [zoomedImage, setZoomedImage] = useState(false);
   const [showBackCover, setShowBackCover] = useState(false);
-  const [tracklistOverrides, setTracklistOverrides] = useState<Map<string, Song[]>>(new Map());
+  const [tracklists, setTracklists] = useState<Record<string, string>>({});
 
   const [albumMeta, setAlbumMeta] = useState<Record<string, AlbumMeta>>({});
 
@@ -298,6 +195,8 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
   const [uploadAlbum, setUploadAlbum] = useState('');
   const [uploadCover, setUploadCover] = useState<File | null>(null);
   const [uploadTracks, setUploadTracks] = useState<File[]>([]);
+  const [uploadSongs, setUploadSongs] = useState<TrackerSong[]>([]);
+  const [showUploadPicker, setShowUploadPicker] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<Record<string, { pct: number; status: 'pending' | 'uploading' | 'done' | 'error' }>>({});
   const [uploadResult, setUploadResult] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -328,6 +227,8 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
   // add tracks to existing album
   const [showAddTracks, setShowAddTracks] = useState(false);
+  const [addTab, setAddTab] = useState<'tracker' | 'upload'>('tracker');
+  const [addSongError, setAddSongError] = useState<string | null>(null);
   const [addTrackFiles, setAddTrackFiles] = useState<File[]>([]);
   const [addingTracks, setAddingTracks] = useState(false);
   const [addTracksProgress, setAddTracksProgress] = useState<Record<string, { pct: number; status: 'pending' | 'uploading' | 'done' | 'error' }>>({});
@@ -367,6 +268,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
   const [replacingSongKey, setReplacingSongKey] = useState<string | null>(null);
   const replaceFileRef = useRef<HTMLInputElement>(null);
   const [replacingInProgress, setReplacingInProgress] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const [notesSongKey, setNotesSongKey] = useState<string | null>(null);
   const [notesValue, setNotesValue] = useState('');
@@ -374,7 +276,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
   // reorder tracks
   const [reorderMode, setReorderMode] = useState(false);
-  const [orderDraft, setOrderDraft] = useState<Song[]>([]);
+  const [orderDraft, setOrderDraft] = useState<YeditSong[]>([]);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [savingOrder, setSavingOrder] = useState(false);
   const [orderResult, setOrderResult] = useState<{ ok: boolean; msg: string } | null>(null);
@@ -386,21 +288,69 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
   const [collaboratorsBusy, setCollaboratorsBusy] = useState(false);
   const [collaboratorsResult, setCollaboratorsResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  useEffect(() => {
-    fetch('/api/yedits')
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<string[]>; })
-      .then(data => { setKeys(data); setLoading(false); })
-      .catch(err => { setError(err.message ?? 'Failed to load'); setLoading(false); });
-  }, []);
+  const groups = useMemo(() => {
+    const r2Groups = parseGroups(list);
+    // Once a label album has been migrated into the bucket, hide the built-in
+    // read-only copy so it doesn't show twice (matched by artist + album name).
+    const migrated = new Set(r2Groups.map(g => `${g.parentName.toLowerCase()}|||${g.displayName.toLowerCase()}`));
+    const labels = LABEL_GROUPS.filter(g => !migrated.has(`${g.parentName.toLowerCase()}|||${g.displayName.toLowerCase()}`));
+    return [...labels, ...r2Groups];
+  }, [list]);
+  // The URL says what's open, so links, reloads and the back button all work,
+  // and the open album is always the current one from the list.
+  const selectedGroup = useMemo(() => groups.find(g => g.folderPath === path) ?? null, [groups, path]);
+  const selectedFolder = selectedGroup?.folderPath;
+  const selectedCreator = !selectedGroup && path && groups.some(g => g.parentName === path) ? path : null;
+
+  const reload = async (): Promise<YeditsList> => {
+    const fresh = await fetchYeditsList(true);
+    setList(fresh);
+    return fresh;
+  };
+
+  const loadMeta = async (folderPath: string): Promise<AlbumMeta> => {
+    const res = await fetch(`/api/yedits-metadata?key=${encodeURIComponent(folderPath)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Couldn’t load this project’s details (HTTP ${res.status})`);
+    const meta = await res.json() as AlbumMeta;
+    setAlbumMeta(prev => ({ ...prev, [folderPath]: meta }));
+    return meta;
+  };
+
+  // Every save goes through here: it starts from what's saved right now, so a
+  // slow load or a collaborator's edit can't be overwritten with old details.
+  const updateMeta = async (folderPath: string, change: (meta: AlbumMeta) => AlbumMeta): Promise<void> => {
+    const token = getVGToken();
+    if (!token) throw new Error('Sign in first');
+    const meta = change(await loadMeta(folderPath));
+    const res = await fetch('/api/yedits-metadata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, folderPath, meta }),
+    });
+    const data = await res.json().catch(() => ({})) as { meta?: AlbumMeta; error?: string };
+    if (!res.ok) throw new Error(data.error ?? `Save failed (HTTP ${res.status})`);
+    setAlbumMeta(prev => ({ ...prev, [folderPath]: data.meta ?? meta }));
+  };
 
   useEffect(() => {
-    const sync = () => {
-      try { setVgUser(JSON.parse(localStorage.getItem('vg_user') || 'null')); } catch { setVgUser(null); }
-    };
-    window.addEventListener('storage', sync);
-    window.addEventListener('vg-synced', sync);
-    return () => { window.removeEventListener('storage', sync); window.removeEventListener('vg-synced', sync); };
+    fetchYeditsList()
+      .then(data => { setList(data); setLoading(false); })
+      .catch(err => { setError(err.message ?? 'Failed to load'); setLoading(false); });
+    fetch('/api/yedits-tracklists')
+      .then(r => (r.ok ? r.json() as Promise<Record<string, string>> : {}))
+      .then(setTracklists)
+      .catch(() => {});
   }, []);
+
+  useEffect(() => onAuthChange(() => {
+    try { setVgUser(JSON.parse(localStorage.getItem('vg_user') || 'null')); } catch { setVgUser(null); }
+  }), []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   // Fetch metadata when opening an album, and clear song selection
   useEffect(() => {
@@ -408,13 +358,13 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     setSelectMode(false);
     setReorderMode(false);
     setOrderResult(null);
-    if (!selectedGroup || selectedGroup.readOnly) return;
-    const fp = selectedGroup.folderPath;
-    fetch(`/api/yedits-metadata?key=${encodeURIComponent(fp)}`)
-      .then(r => r.ok ? r.json() as Promise<AlbumMeta> : Promise.resolve({} as AlbumMeta))
-      .then(meta => setAlbumMeta(prev => ({ ...prev, [fp]: meta })))
-      .catch(() => {});
-  }, [selectedGroup]);
+    setRenamingSongKey(null);
+    setNotesSongKey(null);
+    setZoomedImage(false);
+    setShowBackCover(false);
+    if (!selectedFolder || selectedFolder.startsWith('__label__/')) return;
+    loadMeta(selectedFolder).catch(err => setNotice({ ok: false, msg: (err as Error).message }));
+  }, [selectedFolder]);
 
   // Fetch collaborators for the selected album's profile
   useEffect(() => {
@@ -494,6 +444,8 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     setUploadAlbum('');
     setUploadCover(null);
     setUploadTracks([]);
+    setUploadSongs([]);
+    setShowUploadPicker(false);
     setUploadResult(null);
     setUploadSourceArtist('');
     setUploadSourceEra('');
@@ -503,6 +455,14 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     setUploadAllowDownload(false);
     setShowUpload(true);
   };
+
+  // "Make one" on the homepage.
+  useEffect(() => {
+    if (!new URLSearchParams(window.location.search).has('new')) return;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    if (vgUser) openUpload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // PUTs a single file to a presigned URL via XHR (fetch() doesn't expose
   // upload progress events), reporting percent complete as it goes.
@@ -590,7 +550,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
   const doUpload = async () => {
     const token = getVGToken();
-    if (!token || !uploadCreator.trim() || !uploadAlbum.trim() || uploadTracks.length === 0) return;
+    if (!token || !uploadCreator.trim() || !uploadAlbum.trim() || (uploadTracks.length === 0 && uploadSongs.length === 0)) return;
     setUploading(true);
     setUploadResult(null);
     setUploadProgress(Object.fromEntries(
@@ -599,10 +559,12 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     try {
       const creator = uploadCreator.trim();
       const album = uploadAlbum.trim();
-      const { uploaded, folderPath } = await uploadFilesDirect(
-        token, creator, album, uploadCover, uploadTracks,
-        (fileName, pct, status) => setUploadProgress(prev => ({ ...prev, [fileName]: { pct, status } }))
-      );
+      if (uploadCover || uploadTracks.length > 0) {
+        await uploadFilesDirect(
+          token, creator, album, uploadCover, uploadTracks,
+          (fileName, pct, status) => setUploadProgress(prev => ({ ...prev, [fileName]: { pct, status } }))
+        );
+      }
 
       const finalizeRes = await fetch('/api/yedits-upload', {
         method: 'POST',
@@ -617,6 +579,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
           samplyUrl: uploadSamplyUrl || undefined,
           untitledUrl: uploadUntitledUrl || undefined,
           allowDownload: uploadAllowDownload,
+          trackerSongs: uploadSongs.length ? uploadSongs : undefined,
         }),
       });
       const finalizeData = await finalizeRes.json() as { folderPath?: string; error?: string };
@@ -625,19 +588,9 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
         return;
       }
 
-      setUploadResult({ ok: true, msg: `Uploaded ${uploaded.length} file(s)!` });
-      const freshKeys = await fetch('/api/yedits', { cache: 'no-store' })
-        .then(r => r.json() as Promise<string[]>)
-        .catch(() => null);
-      if (freshKeys) setKeys(freshKeys);
-      // Fetch metadata for the new album
-      const fp = finalizeData.folderPath || folderPath;
-      if (fp) {
-        fetch(`/api/yedits-metadata?key=${encodeURIComponent(fp)}`)
-          .then(r => r.ok ? r.json() as Promise<AlbumMeta> : Promise.resolve({} as AlbumMeta))
-          .then(meta => setAlbumMeta(prev => ({ ...prev, [fp]: meta })))
-          .catch(() => {});
-      }
+      await reload();
+      setShowUpload(false);
+      if (finalizeData.folderPath) onOpen(finalizeData.folderPath);
     } catch (err) {
       setUploadResult({ ok: false, msg: err instanceof Error ? err.message : 'Network error' });
     } finally {
@@ -661,10 +614,10 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
         setDeleteResult({ ok: false, msg: data.error ?? 'Delete failed' });
       } else {
         setDeleteResult({ ok: true, msg: `Deleted ${data.deleted?.length ?? 0} file(s)` });
-        fetch('/api/yedits', { cache: 'no-store' })
-          .then(r => r.json() as Promise<string[]>)
-          .then(d => { setKeys(d); setDeleteTarget(null); setSelectedGroup(null); })
-          .catch(() => setDeleteTarget(null));
+        setDeleteTarget(null);
+        setDeleteResult(null);
+        onOpen('', true);
+        reload().catch(() => {});
       }
     } catch {
       setDeleteResult({ ok: false, msg: 'Network error' });
@@ -753,10 +706,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     }
 
     setMigrateStatus('');
-    const fresh = await fetch('/api/yedits', { cache: 'no-store' })
-      .then(r => r.json() as Promise<string[]>)
-      .catch(() => null);
-    if (fresh) setKeys(fresh);
+    await reload().catch(() => {});
     setMigrating(false);
     setMigrateResult({
       ok: failed === 0,
@@ -766,31 +716,59 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     });
   };
 
-  const doDeleteSong = async (key: string) => {
+  // Tracker songs only leave the comp; uploads are deleted from storage.
+  const removeSongs = async (group: YEditsGroup, ids: string[]) => {
     const token = getVGToken();
-    if (!token) return;
-    setDeletingSong(true);
-    setDeleteSongResult(null);
-    try {
+    if (!token) throw new Error('Sign in first');
+    const fromTrackers = new Set(ids.filter(id => id.startsWith('tracker:')));
+    for (const id of ids) {
+      if (fromTrackers.has(id)) continue;
       const res = await fetch('/api/yedits-delete-file', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, key }),
+        body: JSON.stringify({ token, key: `${group.folderPath}/${id}` }),
       });
-      const data = await res.json() as { deleted?: string; error?: string };
       if (!res.ok) {
-        setDeleteSongResult({ ok: false, msg: data.error ?? 'Delete failed' });
-      } else {
-        setDeleteSongResult({ ok: true, msg: 'Track deleted' });
-        const fresh = await fetch('/api/yedits', { cache: 'no-store' }).then(r => r.json() as Promise<string[]>);
-        setKeys(fresh);
-        setTimeout(() => { setDeleteSongKey(null); setDeleteSongResult(null); }, 900);
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? 'Delete failed');
       }
-    } catch {
-      setDeleteSongResult({ ok: false, msg: 'Network error' });
+    }
+    if (fromTrackers.size) {
+      await updateMeta(group.folderPath, meta => ({
+        ...meta,
+        trackerSongs: meta.trackerSongs?.filter(s => !fromTrackers.has(trackerSongId(s))),
+        trackOrder: meta.trackOrder?.filter(id => !fromTrackers.has(id)),
+      }));
+    }
+    const fresh = await reload();
+    if (!parseGroups(fresh).some(g => g.folderPath === group.folderPath)) onOpen('', true);
+  };
+
+  const doDeleteSong = async (group: YEditsGroup, id: string) => {
+    setDeletingSong(true);
+    setDeleteSongResult(null);
+    try {
+      await removeSongs(group, [id]);
+      setDeleteSongKey(null);
+    } catch (err) {
+      setDeleteSongResult({ ok: false, msg: err instanceof Error ? err.message : 'Network error' });
     } finally {
       setDeletingSong(false);
     }
+  };
+
+  const doAddTrackerSong = async (group: YEditsGroup, song: CatalogSong) => {
+    setAddSongError(null);
+    try {
+      await updateMeta(group.folderPath, meta => ({ ...meta, trackerSongs: [...(meta.trackerSongs ?? []), toTrackerSong(song)] }));
+    } catch (err) {
+      setAddSongError(`“${song.name}” wasn’t added: ${(err as Error).message}`);
+    }
+  };
+  // One at a time: each add builds on the one saved before it.
+  const addQueue = useRef<Promise<void>>(Promise.resolve());
+  const queueTrackerSong = (group: YEditsGroup, song: CatalogSong) => {
+    addQueue.current = addQueue.current.then(() => doAddTrackerSong(group, song));
   };
 
   const doAddTracks = async (group: YEditsGroup) => {
@@ -805,11 +783,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
         (fileName, pct, status) => setAddTracksProgress(prev => ({ ...prev, [fileName]: { pct, status } }))
       );
       setAddTracksResult({ ok: true, msg: `Added ${uploaded.length} track(s)!` });
-      const fresh = await fetch('/api/yedits', { cache: 'no-store' }).then(r => r.json() as Promise<string[]>);
-      setKeys(fresh);
-      const updatedGroups = parseGroups(fresh);
-      const refreshed = updatedGroups.find(g => g.folderPath === group.folderPath);
-      if (refreshed) setSelectedGroup(refreshed);
+      await reload();
       setAddTrackFiles([]);
       setTimeout(() => { setShowAddTracks(false); setAddTracksResult(null); }, 1200);
     } catch (err) {
@@ -827,8 +801,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     try {
       await uploadFilesDirect(token, group.parentName, group.displayName, newCoverFile, []);
       setChangeCoverResult({ ok: true, msg: 'Cover updated!' });
-      const fresh = await fetch('/api/yedits', { cache: 'no-store' }).then(r => r.json() as Promise<string[]>);
-      setKeys(fresh);
+      await reload();
       setNewCoverFile(null);
       setTimeout(() => { setShowChangeCover(false); setChangeCoverResult(null); }, 1200);
     } catch (err) {
@@ -890,71 +863,46 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
       }
     }
 
-    const existingMeta = albumMeta[group.folderPath] ?? {};
-    const meta: AlbumMeta = {
-      ...existingMeta,
-      sourceArtist: editMetaSourceArtist || undefined,
-      sourceEra: editMetaSourceEra || undefined,
-      description: editMetaDescription || undefined,
-      samplyUrl: editMetaSamplyUrl || undefined,
-      untitledUrl: editMetaUntitledUrl || undefined,
-      allowDownload: editMetaAllowDownload,
-    };
     try {
-      const res = await fetch('/api/yedits-metadata', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, folderPath: targetFolderPath, meta }),
-      });
-      const data = await res.json() as { ok?: boolean; error?: string };
-      if (!res.ok) {
-        setSaveMetaResult({ ok: false, msg: data.error ?? 'Save failed' });
-      } else {
-        // Refresh keys and update selectedGroup to the new folder path
-        const fresh = await fetch('/api/yedits', { cache: 'no-store' }).then(r => r.json() as Promise<string[]>);
-        setKeys(fresh);
-        const updatedGroups = parseGroups(fresh);
-        const refreshed = updatedGroups.find(g => g.folderPath === targetFolderPath);
-        if (refreshed) setSelectedGroup(refreshed);
-        setAlbumMeta(prev => ({ ...prev, [targetFolderPath]: meta }));
-        setSaveMetaResult({ ok: true, msg: 'Saved!' });
-        setTimeout(() => { setShowEditMeta(false); setSaveMetaResult(null); }, 900);
-      }
-    } catch {
-      setSaveMetaResult({ ok: false, msg: 'Network error' });
+      await updateMeta(targetFolderPath, meta => ({
+        ...meta,
+        sourceArtist: editMetaSourceArtist || undefined,
+        sourceEra: editMetaSourceEra || undefined,
+        description: editMetaDescription || undefined,
+        samplyUrl: editMetaSamplyUrl || undefined,
+        untitledUrl: editMetaUntitledUrl || undefined,
+        allowDownload: editMetaAllowDownload,
+      }));
+      if (targetFolderPath !== group.folderPath) { await reload(); onOpen(targetFolderPath, true); }
+      setShowEditMeta(false);
+    } catch (err) {
+      setSaveMetaResult({ ok: false, msg: err instanceof Error ? err.message : 'Network error' });
     } finally {
       setSavingMeta(false);
     }
   };
 
+  // Retitling only changes the name people see, so the file, its notes and its
+  // place in the order stay put.
   const doRenameSong = async (group: YEditsGroup) => {
-    const token = getVGToken();
-    if (!token || !renamingSongKey || !renameValue.trim()) return;
+    const id = renamingSongKey;
+    const title = renameValue.trim();
+    if (!id || !title) return;
     setRenamingInProgress(true);
     setRenameResult(null);
     try {
-      const res = await fetch('/api/yedits-rename-song', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, oldKey: renamingSongKey, newFilename: renameValue.trim() }),
-      });
-      const data = await res.json() as { ok?: boolean; newKey?: string; error?: string };
-      if (!res.ok) {
-        setRenameResult({ ok: false, msg: data.error ?? 'Rename failed' });
-      } else {
-        setRenameResult({ ok: true, msg: 'Renamed!' });
-        const fresh = await fetch('/api/yedits', { cache: 'no-store' }).then(r => r.json() as Promise<string[]>);
-        setKeys(fresh);
-        setTimeout(() => { setRenamingSongKey(null); setRenameResult(null); }, 700);
-      }
-    } catch {
-      setRenameResult({ ok: false, msg: 'Network error' });
+      await updateMeta(group.folderPath, meta => id.startsWith('tracker:')
+        ? { ...meta, trackerSongs: meta.trackerSongs?.map(s => (trackerSongId(s) === id ? { ...s, title } : s)) }
+        : { ...meta, songs: { ...meta.songs, [id]: { ...meta.songs?.[id], displayName: title } } });
+      setRenamingSongKey(null);
+    } catch (err) {
+      setRenameResult({ ok: false, msg: err instanceof Error ? err.message : 'Network error' });
     } finally {
       setRenamingInProgress(false);
     }
   };
 
-  const doReplaceSong = async (group: YEditsGroup, key: string, file: File) => {
+  const doReplaceSong = async (key: string, file: File) => {
     const token = getVGToken();
     if (!token) return;
     setReplacingInProgress(true);
@@ -964,111 +912,53 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, key, contentType: file.type }),
       });
-      const data = await res.json() as { url?: string; contentType?: string; error?: string };
-      if (res.ok && data.url) {
-        await fetch(data.url, {
-          method: 'PUT',
-          headers: { 'Content-Type': data.contentType ?? (file.type || 'audio/mpeg') },
-          body: file,
-        });
-      }
-    } catch {
-      // silent
+      const data = await res.json().catch(() => ({})) as { url?: string; contentType?: string; error?: string };
+      if (!res.ok || !data.url) throw new Error(data.error ?? `Couldn’t replace the file (HTTP ${res.status})`);
+      const put = await fetch(data.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': data.contentType ?? (file.type || 'audio/mpeg') },
+        body: file,
+      });
+      if (!put.ok) throw new Error(`The new file didn’t upload (HTTP ${put.status})`);
+      setNotice({ ok: true, msg: 'File replaced' });
+    } catch (err) {
+      setNotice({ ok: false, msg: err instanceof Error ? err.message : 'Network error' });
     } finally {
       setReplacingInProgress(false);
       setReplacingSongKey(null);
     }
   };
 
-  const doSaveNotes = async (group: YEditsGroup, filename: string) => {
-    const token = getVGToken();
-    if (!token) return;
+  const doSaveNotes = async (group: YEditsGroup, id: string) => {
     setSavingNotes(true);
-    const existingMeta = albumMeta[group.folderPath] ?? {};
-    const meta: AlbumMeta = {
-      ...existingMeta,
-      songs: {
-        ...(existingMeta.songs ?? {}),
-        [filename]: {
-          ...(existingMeta.songs?.[filename] ?? {}),
-          notes: notesValue,
-        },
-      },
-    };
     try {
-      const res = await fetch('/api/yedits-metadata', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, folderPath: group.folderPath, meta }),
-      });
-      if (res.ok) {
-        setAlbumMeta(prev => ({ ...prev, [group.folderPath]: meta }));
-        setTimeout(() => { setNotesSongKey(null); }, 500);
-      }
-    } catch {
-      // silent
+      await updateMeta(group.folderPath, meta => ({
+        ...meta, songs: { ...meta.songs, [id]: { ...meta.songs?.[id], notes: notesValue.trim() || undefined } },
+      }));
+      setNotesSongKey(null);
+    } catch (err) {
+      setNotice({ ok: false, msg: err instanceof Error ? err.message : 'Network error' });
     } finally {
       setSavingNotes(false);
     }
   };
 
   const doSaveOrder = async (group: YEditsGroup) => {
-    const token = getVGToken();
-    if (!token) return;
     setSavingOrder(true);
     setOrderResult(null);
-    const trackOrder = orderDraft.map(songFilename).filter(Boolean);
-    const existingMeta = albumMeta[group.folderPath] ?? {};
-    const meta: AlbumMeta = { ...existingMeta, trackOrder };
     try {
-      const res = await fetch('/api/yedits-metadata', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, folderPath: group.folderPath, meta }),
-      });
-      if (res.ok) {
-        setAlbumMeta(prev => ({ ...prev, [group.folderPath]: meta }));
-        setOrderResult({ ok: true, msg: 'Order saved' });
-        setTimeout(() => { setReorderMode(false); setOrderResult(null); }, 800);
-      } else {
-        const raw = await res.text();
-        let data: { error?: string } = {};
-        try { data = raw ? JSON.parse(raw) : {}; } catch { /* non-JSON */ }
-        setOrderResult({ ok: false, msg: data.error ?? `Save failed (HTTP ${res.status})` });
-      }
+      await updateMeta(group.folderPath, meta => ({ ...meta, trackOrder: orderDraft.map(s => s.yeditId) }));
+      setReorderMode(false);
     } catch (err) {
-      setOrderResult({ ok: false, msg: err instanceof Error ? `Save failed: ${err.message}` : 'Save failed' });
+      setOrderResult({ ok: false, msg: err instanceof Error ? err.message : 'Save failed' });
     } finally {
       setSavingOrder(false);
     }
   };
 
-  const groups = useMemo(() => {
-    const r2Groups = parseGroups(keys);
-    // Once a label album has been migrated into the bucket, hide the built-in
-    // read-only copy so it doesn't show twice (matched by artist + album name).
-    const migrated = new Set(r2Groups.map(g => `${g.parentName.toLowerCase()}|||${g.displayName.toLowerCase()}`));
-    const labels = LABEL_GROUPS.filter(g => !migrated.has(`${g.parentName.toLowerCase()}|||${g.displayName.toLowerCase()}`));
-    return [...labels, ...r2Groups];
-  }, [keys]);
   const existingCreators = useMemo(() =>
     [...new Set(groups.map(g => g.parentName).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   , [groups]);
-
-  useEffect(() => {
-    fetch('/api/yedits-tracklists')
-      .then(r => { if (!r.ok) throw new Error(); return r.json() as Promise<Record<string, string>>; })
-      .then(data => {
-        const groupsBySongKey = new Map(groups.map(g => [g.folderPath, g.songs]));
-        const map = new Map<string, Song[]>();
-        for (const [folderPath, text] of Object.entries(data)) {
-          const songs = groupsBySongKey.get(folderPath);
-          if (songs) map.set(folderPath, applyTracklistOrder(songs, text));
-        }
-        setTracklistOverrides(map);
-      })
-      .catch(() => {});
-  }, [groups]);
 
   const creators = useMemo(() => {
     const map = new Map<string, { albumCount: number; previewImage?: string }>();
@@ -1094,21 +984,22 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     const q = searchQuery.toLowerCase();
     return byCreator.filter(g =>
       g.displayName.toLowerCase().includes(q) || g.parentName.toLowerCase().includes(q)
+      || g.songs.some(s => s.name.toLowerCase().includes(q))
     );
   }, [groups, selectedCreator, searchQuery]);
 
+  const orderedSongs = useMemo(() => selectedGroup
+    ? albumTracks(selectedGroup, albumMeta[selectedGroup.folderPath] ?? {}, tracklists[selectedGroup.folderPath])
+    : [], [selectedGroup, albumMeta, tracklists]);
+
+  // The search found this album, so if it matched the album's own name rather
+  // than a song, show the whole tracklist.
   const filteredSongs = useMemo(() => {
-    if (!selectedGroup) return [];
-    // An explicit saved track order (admin-set) wins over the legacy tracklist
-    // text override and the natural R2 order.
-    const order = albumMeta[selectedGroup.folderPath]?.trackOrder;
-    let songs = order && order.length
-      ? applyTrackOrder(selectedGroup.songs, order)
-      : tracklistOverrides.get(selectedGroup.folderPath) ?? selectedGroup.songs;
-    if (!searchQuery.trim()) return songs;
-    const q = searchQuery.toLowerCase();
-    return songs.filter(s => s.name.toLowerCase().includes(q));
-  }, [selectedGroup, searchQuery, tracklistOverrides, albumMeta]);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return orderedSongs;
+    const hits = orderedSongs.filter(s => s.name.toLowerCase().includes(q));
+    return hits.length ? hits : orderedSongs;
+  }, [orderedSongs, searchQuery]);
 
   if (loading) {
     return (
@@ -1129,77 +1020,130 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     );
   }
 
-  const doZipDownload = async (songs: Song[], albumName: string, songsMeta: AlbumMeta['songs']) => {
+  const doZipDownload = async (songs: YeditSong[], albumName: string) => {
     setZipping(true);
     const jobId = startJob(albumName, songs.length);
     try {
       const zip = new JSZip();
+      const used = new Set<string>();
+      let added = 0;
       await runWithConcurrencyLimit(songs, async (song) => {
         if (!song.url) return;
-        const res = await fetch(song.url, { signal: AbortSignal.timeout(30000) });
+        const src = song.url.includes('pixeldrain.com/u/') ? pixeldrainProxyUrl(song.url) : await audioStore.resolveStreamUrl(song.url);
+        const res = await fetch(src, { signal: AbortSignal.timeout(60000) });
         if (!res.ok) return;
         const blob = await res.blob();
-        const songKey = decodeURIComponent(song.url.replace('/api/yedits-file?key=', ''));
-        const filename = songKey.split('/').pop() ?? song.name;
-        const displayName = songsMeta?.[filename]?.displayName;
-        const finalName = displayName ? `${displayName}${filename.substring(filename.lastIndexOf('.'))}` : filename;
-        zip.file(sanitizeFilename(finalName), blob);
+        const ext = song.yeditId.match(/\.[a-z0-9]{2,4}$/i)?.[0] ?? EXT_BY_TYPE[blob.type.split(';')[0]] ?? '.mp3';
+        const base = sanitizeFilename(song.name);
+        let name = `${base}${ext}`;
+        for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} (${n})${ext}`;
+        used.add(name.toLowerCase());
+        zip.file(name, blob);
+        added++;
       }, 4, 2, (completed, total) => updateJob(jobId, completed, total), (song) => startItem(jobId, song.name), (song) => finishItem(jobId, song.name));
+      if (!added) throw new Error('None of the songs could be downloaded');
       const blob = await zip.generateAsync({ type: 'blob' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${albumName}.zip`;
+      a.download = `${sanitizeFilename(albumName)}.zip`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
       finishJob(jobId, 'done');
+      if (added < songs.length) setNotice({ ok: false, msg: `${songs.length - added} song${songs.length - added === 1 ? '' : 's'} couldn’t be downloaded` });
     } catch (err) {
       finishJob(jobId, 'error');
-      throw err;
+      setNotice({ ok: false, msg: err instanceof Error ? err.message : 'Download failed' });
     } finally {
       setZipping(false);
     }
   };
 
   const doDeleteSelected = async (group: YEditsGroup) => {
-    const token = getVGToken();
-    if (!token || selectedSongs.size === 0) return;
+    if (selectedSongs.size === 0) return;
+    const uploads = [...selectedSongs].filter(id => !id.startsWith('tracker:')).length;
+    if (uploads && !window.confirm(`Delete ${uploads} uploaded file${uploads === 1 ? '' : 's'}? This can't be undone.`)) return;
     setDeletingSelected(true);
     try {
-      await Promise.all(
-        Array.from(selectedSongs).map(url => {
-          const key = decodeURIComponent(url.replace('/api/yedits-file?key=', ''));
-          return fetch('/api/yedits-delete-file', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token, key }),
-          });
-        })
-      );
-      const fresh = await fetch('/api/yedits', { cache: 'no-store' }).then(r => r.json() as Promise<string[]>);
-      setKeys(fresh);
-      const updatedGroups = parseGroups(fresh);
-      const refreshed = updatedGroups.find(g => g.folderPath === group.folderPath);
-      if (refreshed) setSelectedGroup(refreshed);
-      else setSelectedGroup(null);
+      await removeSongs(group, [...selectedSongs]);
       setSelectedSongs(new Set());
       setSelectMode(false);
+    } catch (err) {
+      setNotice({ ok: false, msg: err instanceof Error ? err.message : 'Delete failed' });
     } finally {
       setDeletingSelected(false);
     }
   };
 
+  const play = (songs: YeditSong[], index: number, shuffle = false) => {
+    const playable = songs.filter(s => s.url && audioStore.isDirectlyPlayableAudio(s.url));
+    if (!playable.length) return;
+    if (shuffle) { void audioStore.playSongListShuffled(playable, playable[0].realEra); return; }
+    const start = Math.max(0, playable.indexOf(songs[index]));
+    void audioStore.playSongList(playable, start, playable[start].realEra);
+  };
+
+  const noticeToast = notice && createPortal(
+    <div role="status" className={`fixed bottom-32 left-1/2 -translate-x-1/2 z-[300] max-w-[90vw] px-5 py-2 rounded-full bg-[#1a1a1a] border text-sm shadow-2xl ${notice.ok ? 'border-white/15 text-white' : 'border-red-400/30 text-red-300'}`}>{notice.msg}</div>,
+    document.body,
+  );
+
+  const deleteModal = deleteTarget && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+          onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteResult(null); } }}
+        >
+          <div
+            className="bg-[#111] border border-white/10 rounded-xl w-full max-w-sm p-6 shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-bold text-white">Delete Project</h3>
+              <button
+                onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteResult(null); } }}
+                className="text-white/40 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-white/60 mb-1">
+              Delete <span className="text-white font-semibold">{deleteTarget.displayName}</span>?
+            </p>
+            <p className="text-xs text-white/30 mb-5">
+              This will permanently remove its uploaded tracks and cover art. This cannot be undone.
+            </p>
+
+            {deleteResult && (
+              <p className={`text-xs text-center mb-3 ${deleteResult.ok ? 'text-green-400' : 'text-red-400'}`}>
+                {deleteResult.msg}
+              </p>
+            )}
+
+            <div className="flex gap-3">
+              <button
+                onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteResult(null); } }}
+                disabled={deleting}
+                className="flex-1 py-2 rounded-lg border border-white/10 text-white/60 text-xs font-bold hover:bg-white/5 disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => doDelete(deleteTarget)}
+                disabled={deleting}
+                className="flex-1 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-500 disabled:opacity-40 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                {deleting
+                  ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Deleting…</>
+                  : <><Trash2 className="w-3.5 h-3.5" /> Delete</>}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      );
+
   // DETAIL VIEW
   if (selectedGroup) {
-    const savedOrder = albumMeta[selectedGroup.folderPath]?.trackOrder;
-    const orderedSongs = savedOrder && savedOrder.length
-      ? applyTrackOrder(selectedGroup.songs, savedOrder)
-      : tracklistOverrides.get(selectedGroup.folderPath) ?? selectedGroup.songs;
-    const era: Era = {
-      name: selectedGroup.displayName,
-      image: selectedGroup.imageUrl,
-      data: { Yedits: orderedSongs },
-    };
     const activeCoverUrl = showBackCover ? selectedGroup.backCoverUrl : selectedGroup.imageUrl;
     const hasBackCover = !!selectedGroup.backCoverUrl;
     const claimEntry = claims[selectedGroup.parentName];
@@ -1207,6 +1151,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     const profileCollaborators = collaborators[selectedGroup.parentName] ?? [];
     const isCollaborator = !!vgUser && profileCollaborators.some(u => u.toLowerCase() === vgUser.username.toLowerCase());
     const isOwner = !selectedGroup.readOnly && (isAdmin || isRootOwner || (!!vgUser && claimEntry?.userId === vgUser.id) || isCollaborator);
+    const trackerSongs = new Map((albumMeta[selectedGroup.folderPath]?.trackerSongs ?? []).map(t => [trackerSongId(t), t]));
     const meta: AlbumMeta = selectedGroup.readOnly
       ? { untitledUrl: selectedGroup.untitledUrl, allowDownload: true }
       : albumMeta[selectedGroup.folderPath] ?? {};
@@ -1235,11 +1180,13 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
           animate={{ opacity: 1, filter: 'blur(0px)' }}
           exit={{ opacity: 0, filter: 'blur(10px)' }}
           transition={{ duration: 0.4, ease: 'easeOut' }}
-          className="absolute inset-0 z-10 bg-[#0a0a0a] overflow-y-auto pb-64"
+          className="pb-64"
         >
           <div className="p-6 md:p-8 flex flex-col md:flex-row items-start gap-6 md:gap-8 border-b border-white/5 bg-white/5">
             <button
-              onClick={() => { setSelectedGroup(null); setZoomedImage(false); setShowBackCover(false); }}
+              onClick={() => onOpen('')}
+              title="All yedits"
+              aria-label="All yedits"
               className="cursor-pointer mt-1 flex items-center justify-center w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1282,9 +1229,9 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
             <div className="flex flex-col justify-end h-full py-2 flex-1 min-w-0">
               {selectedGroup.parentName && (
-                <p className="text-[var(--theme-color)] text-sm font-semibold uppercase tracking-widest mb-2">
+                <button onClick={() => onOpen(selectedGroup.parentName)} className="self-start text-[var(--theme-color)] text-sm font-semibold mb-2 hover:underline cursor-pointer">
                   {selectedGroup.parentName}
-                </p>
+                </button>
               )}
               <h1 className="text-3xl md:text-5xl font-bold text-white tracking-tight">
                 {selectedGroup.displayName}
@@ -1305,11 +1252,31 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
               )}
 
               <div className="flex items-center gap-3 mt-3 flex-wrap">
-                <span className="text-xs font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-[var(--theme-color)]/10 text-[var(--theme-color)] border border-[var(--theme-color)]/20">
-                  Yedit Affiliates
-                </span>
+                {orderedSongs.length > 0 && (
+                  <>
+                    <button onClick={() => { audioStore.setState({ isShuffle: false }); play(filteredSongs, 0); }}
+                      className="flex items-center gap-2 px-5 h-10 rounded-full bg-[var(--theme-color)] text-black text-sm font-bold hover:opacity-90 cursor-pointer">
+                      <Play className="w-4 h-4 fill-current" /> Play
+                    </button>
+                    <button onClick={() => play(filteredSongs, 0, true)} title="Shuffle" aria-label="Shuffle"
+                      className="w-10 h-10 flex items-center justify-center rounded-full bg-white/5 hover:bg-white/10 text-white/60 hover:text-white cursor-pointer">
+                      <Shuffle className="w-4 h-4" />
+                    </button>
+                    <ListenTogetherButton variant="pill" title={selectedGroup.displayName} songs={() => toRoomSongs(filteredSongs)} />
+                  </>
+                )}
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(`${window.location.origin}${yeditPath(selectedGroup.folderPath)}`)
+                      .then(() => setNotice({ ok: true, msg: 'Link copied' }), () => setNotice({ ok: false, msg: 'Couldn’t copy the link' }));
+                  }}
+                  title="Copy link" aria-label="Copy link"
+                  className="w-10 h-10 flex items-center justify-center rounded-full bg-white/5 hover:bg-white/10 text-white/60 hover:text-white cursor-pointer"
+                >
+                  <Share2 className="w-4 h-4" />
+                </button>
                 <p className="text-white/40 text-sm">
-                  {selectedGroup.songs.length} track{selectedGroup.songs.length !== 1 ? 's' : ''}
+                  {orderedSongs.length} track{orderedSongs.length !== 1 ? 's' : ''}
                 </p>
 
                 {/* Streaming links */}
@@ -1354,11 +1321,11 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
                 {selectMode && selectedSongs.size > 0 && (
                   <>
-                    {meta.allowDownload !== false && (
+                    {(meta.allowDownload !== false || isOwner) && (
                       <button
                         onClick={() => {
-                          const songs = filteredSongs.filter(s => s.url && selectedSongs.has(s.url));
-                          doZipDownload(songs, selectedGroup.displayName, meta.songs);
+                          const songs = filteredSongs.filter(s => selectedSongs.has(s.yeditId));
+                          doZipDownload(songs, selectedGroup.displayName);
                         }}
                         disabled={zipping}
                         className="flex items-center gap-1.5 text-xs font-bold py-1 px-3 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/10 transition-colors cursor-pointer disabled:opacity-40"
@@ -1382,7 +1349,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
                 {!selectMode && meta.allowDownload !== false && (
                   <button
-                    onClick={() => doZipDownload(filteredSongs, selectedGroup.displayName, meta.songs)}
+                    onClick={() => doZipDownload(filteredSongs, selectedGroup.displayName)}
                     disabled={zipping}
                     className="flex items-center gap-1.5 text-xs font-bold py-1 px-3 rounded-lg bg-white/5 hover:bg-white/10 text-white/50 hover:text-white border border-white/10 transition-colors cursor-pointer disabled:opacity-40"
                   >
@@ -1394,11 +1361,11 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                 {isOwner && (
                   <>
                     <button
-                      onClick={() => { setAddTrackFiles([]); setAddTracksResult(null); setShowAddTracks(true); }}
+                      onClick={() => { setAddTrackFiles([]); setAddTracksResult(null); setAddSongError(null); setAddTab('tracker'); setShowAddTracks(true); }}
                       className="flex items-center gap-1.5 text-xs font-bold py-1 px-3 rounded-lg bg-[var(--theme-color)]/10 hover:bg-[var(--theme-color)]/20 text-[var(--theme-color)] border border-[var(--theme-color)]/20 transition-colors cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
-                      Add Tracks
+                      Add songs
                     </button>
                     <button
                       onClick={() => openEditMeta(selectedGroup)}
@@ -1423,7 +1390,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                       onClick={() => { setCollaboratorsResult(null); setNewCollaborator(''); setShowCollaborators(true); }}
                       className="flex items-center gap-1.5 text-xs font-bold py-1 px-3 rounded-lg bg-white/5 hover:bg-white/10 text-white/50 hover:text-white border border-white/10 transition-colors cursor-pointer"
                     >
-                      <Share2 className="w-3 h-3" />
+                      <Users className="w-3 h-3" />
                       Collaborators
                     </button>
                   </>
@@ -1461,11 +1428,9 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                     </button>
                   </div>
                   {orderDraft.map((song, i) => {
-                    const fn = songFilename(song);
-                    const dName = meta.songs?.[fn]?.displayName || song.name;
                     return (
                       <div
-                        key={song.url || i}
+                        key={song.yeditId}
                         draggable={!savingOrder}
                         onDragStart={() => setDragIndex(i)}
                         onDragEnd={() => setDragIndex(null)}
@@ -1484,7 +1449,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                       >
                         <GripVertical className="w-4 h-4 text-white/30 shrink-0" />
                         <span className="w-6 text-xs font-mono text-white/40 shrink-0">{i + 1}</span>
-                        <span className="flex-1 text-sm text-white truncate">{dName}</span>
+                        <span className="flex-1 text-sm text-white truncate">{song.name}</span>
                         <button
                           onClick={() => setOrderDraft(prev => { if (i <= 0) return prev; const n = [...prev]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n; })}
                           disabled={i === 0}
@@ -1502,37 +1467,36 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                   })}
                 </div>
               ) : filteredSongs.map((song, i) => {
-                const isCurrentSong = currentSong?.url === song.url;
+                const id = song.yeditId;
+                const isCurrentSong = !!song.url && currentSong?.url === song.url
+                  && ((currentSong as Partial<YeditSong>).yeditId ?? id) === id;
                 const isCurrentPlaying = isCurrentSong && isPlaying;
-                // Get the R2 key from the URL
-                const songKey = song.url ? decodeURIComponent(song.url.replace('/api/yedits-file?key=', '')) : '';
-                const filename = songKey.split('/').pop() ?? '';
-                const songMeta = meta.songs?.[filename];
-                const displayName = songMeta?.displayName || song.name;
-                const isRenaming = renamingSongKey === songKey;
-                const isNotes = notesSongKey === songKey;
-                const isReplacing = replacingSongKey === songKey;
-
-                const isSelected = !!song.url && selectedSongs.has(song.url);
+                const source = trackerSongs.get(id);
+                const songMeta = meta.songs?.[id];
+                const displayName = song.name;
+                const isRenaming = renamingSongKey === id;
+                const isNotes = notesSongKey === id;
+                const isReplacing = replacingSongKey === id;
+                const isSelected = selectedSongs.has(id);
 
                 return (
-                  <div key={song.url} className="flex flex-col">
+                  <div key={id} className="flex flex-col">
                     <div
                       onClick={() => {
-                        if (selectMode && song.url) {
+                        if (selectMode) {
                           setSelectedSongs(prev => {
                             const next = new Set(prev);
-                            if (next.has(song.url!)) next.delete(song.url!);
-                            else next.add(song.url!);
+                            if (!next.delete(id)) next.add(id);
                             return next;
                           });
                         } else if (!isRenaming && !isNotes) {
-                          onPlaySong(song, era, filteredSongs);
+                          if (isCurrentSong) audioStore.togglePlay();
+                          else play(filteredSongs, i);
                         }
                       }}
                       className={`group flex items-center px-4 py-2.5 rounded-md transition-colors cursor-pointer hover:bg-white/5 ${isCurrentSong && !selectMode ? 'bg-white/5' : ''} ${isSelected ? 'bg-[var(--theme-color)]/10' : ''}`}
                     >
-                      {selectMode && song.url && (
+                      {selectMode && (
                         <input
                           type="checkbox"
                           checked={isSelected}
@@ -1554,6 +1518,11 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                         <div className={`font-medium truncate ${isCurrentSong ? 'text-[var(--theme-color)]' : 'text-white'}`}>
                           {displayName}
                         </div>
+                        {source && isOwner && (
+                          <div className="text-xs text-white/35 truncate">
+                            {source.title !== source.originalName ? `${source.originalName} · ` : ''}{sourceLabel(source)}
+                          </div>
+                        )}
                         {songMeta?.notes && (
                           <div className="flex items-center gap-1">
                             <div className="min-w-0 flex-1 text-xs text-white/30 truncate">{songMeta.notes}</div>
@@ -1562,43 +1531,54 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        {(meta.allowDownload !== false) && (
-                          <a
-                            href={song.url}
-                            download
-                            onClick={e => e.stopPropagation()}
-                            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-white/40 hover:text-white/80"
+                      <div className="flex items-center gap-1 shrink-0">
+                        {song.url && (
+                          <>
+                            <AddToPlaylistButton
+                              song={song}
+                              eraName={song.realEra.name}
+                              url={song.url}
+                              tracker={song.tracker || YEDITS_TRACKER}
+                              isCurrentlyPlaying={isCurrentSong}
+                              className="!text-white/40 hover:!text-white"
+                            />
+                            <ListenTogetherButton title={song.name} songs={toRoomSongs([song])} className="!text-white/40 hover:!text-white" />
+                          </>
+                        )}
+                        {!selectedGroup.readOnly && (
+                          <CommentButton
+                            tracker={YEDITS_TRACKER}
+                            entryKey={makeEntryKey('Yedits', selectedGroup.folderPath, id)}
+                            entryLabel={song.name}
+                            entryType="Yedits"
+                            isCurrentlyPlaying={isCurrentSong}
+                          />
+                        )}
+                        {meta.allowDownload !== false && song.url && (
+                          <button
+                            onClick={e => {
+                              e.stopPropagation();
+                              if (source) void handleDownloadFile(song.url!, song.name, false);
+                              else downloadUpload(song);
+                            }}
+                            className="p-1 rounded hover:bg-white/10 text-white/40 hover:text-white cursor-pointer"
                             title="Download"
                           >
-                            <Download className="w-4 h-4" />
-                          </a>
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
                         )}
-                        {isOwner && song.url && (
-                          <>
-                            <button
-                              onClick={e => {
-                                e.stopPropagation();
-                                // Copy direct URL to clipboard
-                                navigator.clipboard.writeText(window.location.origin + song.url!).catch(() => {});
-                              }}
-                              className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-white/10 text-white/40 hover:text-white/80 transition-colors cursor-pointer"
-                              title="Copy link"
-                            >
-                              <Share2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              onClick={e => {
-                                e.stopPropagation();
-                                setDeleteSongResult(null);
-                                setDeleteSongKey(songKey);
-                              }}
-                              className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-red-600/30 text-white/40 hover:text-red-400 transition-colors cursor-pointer"
-                              title="Delete track"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                        {isOwner && (
+                          <button
+                            onClick={e => {
+                              e.stopPropagation();
+                              setDeleteSongResult(null);
+                              setDeleteSongKey(id);
+                            }}
+                            className="p-1 rounded hover:bg-red-600/30 text-white/40 hover:text-red-400 transition-colors cursor-pointer"
+                            title={source ? 'Remove from comp' : 'Delete track'}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </div>
@@ -1638,23 +1618,23 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                           </div>
                         ) : (
                           <button
-                            onClick={e => { e.stopPropagation(); setRenameValue(filename); setRenamingSongKey(songKey); setRenameResult(null); }}
+                            onClick={e => { e.stopPropagation(); setRenameValue(song.name); setRenamingSongKey(id); setRenameResult(null); }}
                             className="flex items-center gap-1 text-[10px] text-white/30 hover:text-white/60 transition-colors cursor-pointer"
-                            title="Rename"
+                            title="Change the title"
                           >
                             <FileEdit className="w-3 h-3" />
                             Rename
                           </button>
                         )}
 
-                        {/* Replace */}
-                        {!isRenaming && (
+                        {/* Replace (uploads only) */}
+                        {!isRenaming && !source && (
                           <>
                             <span className="text-white/10">·</span>
                             <button
                               onClick={e => {
                                 e.stopPropagation();
-                                setReplacingSongKey(songKey);
+                                setReplacingSongKey(id);
                                 replaceFileRef.current?.click();
                               }}
                               disabled={replacingInProgress && isReplacing}
@@ -1684,7 +1664,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                                   placeholder="Add notes…"
                                 />
                                 <button
-                                  onClick={() => doSaveNotes(selectedGroup, filename)}
+                                  onClick={() => doSaveNotes(selectedGroup, id)}
                                   disabled={savingNotes}
                                   className="text-xs px-2 py-0.5 rounded bg-[var(--theme-color)]/20 text-[var(--theme-color)] hover:bg-[var(--theme-color)]/30 disabled:opacity-40 cursor-pointer"
                                 >
@@ -1699,7 +1679,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                               </div>
                             ) : (
                               <button
-                                onClick={e => { e.stopPropagation(); setNotesValue(songMeta?.notes ?? ''); setNotesSongKey(songKey); }}
+                                onClick={e => { e.stopPropagation(); setNotesValue(songMeta?.notes ?? ''); setNotesSongKey(id); }}
                                 className="flex items-center gap-1 text-[10px] text-white/30 hover:text-white/60 transition-colors cursor-pointer"
                                 title="Add notes"
                               >
@@ -1726,7 +1706,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
           className="hidden"
           onChange={e => {
             const f = e.target.files?.[0];
-            if (f && replacingSongKey) doReplaceSong(selectedGroup, replacingSongKey, f);
+            if (f && replacingSongKey) doReplaceSong(`${selectedGroup.folderPath}/${replacingSongKey}`, f);
             e.target.value = '';
           }}
         />
@@ -1739,15 +1719,15 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
           >
             <div className="bg-[#111] border border-white/10 rounded-xl w-full max-w-sm p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-4">
-                <h3 className="text-base font-bold text-white">Delete Track</h3>
+                <h3 className="text-base font-bold text-white">{deleteSongKey.startsWith('tracker:') ? 'Remove song' : 'Delete track'}</h3>
                 <button onClick={() => { if (!deletingSong) { setDeleteSongKey(null); setDeleteSongResult(null); } }} className="text-white/40 hover:text-white cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <p className="text-sm text-white/60 mb-1">
-                Delete <span className="text-white font-semibold">{deleteSongKey.split('/').pop()?.replace(/\.[^.]+$/, '')}</span>?
+                {deleteSongKey.startsWith('tracker:') ? 'Remove' : 'Delete'} <span className="text-white font-semibold">{orderedSongs.find(s => s.yeditId === deleteSongKey)?.name}</span>?
               </p>
-              <p className="text-xs text-white/30 mb-5">This cannot be undone.</p>
+              <p className="text-xs text-white/30 mb-5">{deleteSongKey.startsWith('tracker:') ? 'It comes out of this comp and stays on its tracker.' : 'The file is deleted. This can’t be undone.'}</p>
               {deleteSongResult && (
                 <p className={`text-xs text-center mb-3 ${deleteSongResult.ok ? 'text-green-400' : 'text-red-400'}`}>{deleteSongResult.msg}</p>
               )}
@@ -1758,11 +1738,11 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                   className="flex-1 py-2 rounded-lg border border-white/10 text-white/60 text-xs font-bold hover:bg-white/5 disabled:opacity-40 transition-colors cursor-pointer"
                 >Cancel</button>
                 <button
-                  onClick={() => doDeleteSong(deleteSongKey)}
+                  onClick={() => doDeleteSong(selectedGroup, deleteSongKey)}
                   disabled={deletingSong}
                   className="flex-1 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-500 disabled:opacity-40 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  {deletingSong ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Deleting…</> : <><Trash2 className="w-3.5 h-3.5" /> Delete</>}
+                  {deletingSong ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Deleting…</> : <><Trash2 className="w-3.5 h-3.5" /> {deleteSongKey.startsWith('tracker:') ? 'Remove' : 'Delete'}</>}
                 </button>
               </div>
             </div>
@@ -1778,12 +1758,26 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
           >
             <div className="bg-[#111] border border-white/10 rounded-xl w-full max-w-md p-6 shadow-2xl" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-5">
-                <h3 className="text-base font-bold text-white">Add Tracks</h3>
+                <h3 className="text-base font-bold text-white">Add songs</h3>
                 <button onClick={() => { if (!addingTracks) { setShowAddTracks(false); setAddTrackFiles([]); setAddTracksResult(null); } }} className="text-white/40 hover:text-white cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-xs text-white/40 mb-4">Adding to <span className="text-white/70">{selectedGroup.displayName}</span></p>
+              <div className="flex gap-1 p-1 mb-3 rounded-lg bg-white/5 text-xs font-semibold">
+                {([['tracker', 'From a tracker'], ['upload', 'Upload files']] as const).map(([tab, label]) => (
+                  <button key={tab} onClick={() => setAddTab(tab)} aria-pressed={addTab === tab}
+                    className={`flex-1 py-1.5 rounded-md cursor-pointer ${addTab === tab ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white'}`}>{label}</button>
+                ))}
+              </div>
+              {addTab === 'tracker' ? (
+                <>
+                  <p className="text-xs text-white/40 mb-1">Added songs go straight into <span className="text-white/70">{selectedGroup.displayName}</span>. Use Rename on the tracklist to change their titles.</p>
+                  {addSongError && <p className="text-xs text-red-400 my-2">{addSongError}</p>}
+                  <div className="h-[50vh] flex flex-col">
+                    <TrackerSongPicker onPick={song => queueTrackerSong(selectedGroup, song)} isAdded={song => (meta.trackerSongs ?? []).some(t => t.url === song.url)} />
+                  </div>
+                </>
+              ) : (
               <div className="space-y-3">
                 <div>
                   <label className="text-xs text-white/40 mb-1 block">Audio Files</label>
@@ -1842,9 +1836,10 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                   disabled={addingTracks || addTrackFiles.length === 0}
                   className="w-full py-2.5 rounded-lg bg-[var(--theme-color)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer flex items-center justify-center gap-2"
                 >
-                  {addingTracks ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading…</> : <><Upload className="w-3.5 h-3.5" /> Upload Tracks</>}
+                  {addingTracks ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading…</> : <><Upload className="w-3.5 h-3.5" /> Upload tracks</>}
                 </button>
               </div>
+              )}
             </div>
           </div>,
           document.body
@@ -2072,6 +2067,8 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
           </div>,
           document.body
         )}
+        {deleteModal}
+        {noticeToast}
       </>
     );
   }
@@ -2088,7 +2085,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
     >
       {/* Header row */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="text-xs uppercase tracking-widest text-white/40 font-bold">Yedit Affiliates</h2>
+        <p className="text-sm text-white/50">Edits and comps made by people here. Build your own from tracker songs, your files, or both.</p>
         <div className="flex items-center gap-2">
           {isAdmin && groups.some(g => g.readOnly) && (
             <button
@@ -2101,15 +2098,13 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
               {migrating ? (migrateStatus || 'Importing…') : `Import ${LABEL_NAME}`}
             </button>
           )}
-          {vgUser && (
             <button
-              onClick={openUpload}
+              onClick={() => { if (vgUser) openUpload(); else window.location.href = '/?signin=1'; }}
               className="flex items-center gap-1.5 text-xs font-bold py-1.5 px-3 rounded-lg bg-[var(--theme-color)]/10 hover:bg-[var(--theme-color)]/20 text-[var(--theme-color)] border border-[var(--theme-color)]/20 transition-colors cursor-pointer"
             >
-              <Upload className="w-3 h-3" />
-              Upload
+              <Plus className="w-3 h-3" />
+              {vgUser ? 'New yedit' : 'Sign in to make one'}
             </button>
-          )}
         </div>
       </div>
       {migrateResult && (
@@ -2130,7 +2125,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: i * 0.05 }}
-                  onClick={() => setSelectedCreator(isActive ? null : creator.name)}
+                  onClick={() => onOpen(isActive ? '' : creator.name)}
                   style={isLabel ? { boxShadow: '0 0 0 1px rgba(36,143,245,0.5), 0 0 12px 2px rgba(36,143,245,0.45)' } : undefined}
                   className={`flex items-center gap-3 pl-1 pr-4 py-1 rounded-full border transition-all cursor-pointer ${
                     isLabel
@@ -2179,7 +2174,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 md:gap-6">
       {filteredGroups.length === 0 ? (
         <div className="col-span-full text-center text-white/30 text-sm py-20">
-          {groups.length === 0 ? 'No content in bucket yet.' : 'No results for that search.'}
+          {groups.length === 0 ? 'No yedits yet.' : 'No results for that search.'}
         </div>
       ) : (
         filteredGroups.map((group, i) => (
@@ -2188,7 +2183,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: Math.min(i * 0.02, 0.5), duration: 0.3 }}
-            onClick={() => setSelectedGroup(group)}
+            onClick={() => onOpen(group.folderPath)}
             className="group flex flex-col gap-3 cursor-pointer"
           >
             <div className="relative aspect-square rounded-md overflow-hidden bg-white/5 border border-white/5 group-hover:border-white/20 transition-colors">
@@ -2233,7 +2228,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                 {group.parentName && (
                   <p className="text-white/50 text-xs truncate">{group.parentName}</p>
                 )}
-                <p className="text-white/30 text-xs shrink-0">{group.songs.length} tracks</p>
+                <p className="text-white/30 text-xs shrink-0">{group.songs.length + (group.trackerSongCount ?? 0)} tracks</p>
               </div>
             </div>
           </motion.div>
@@ -2253,7 +2248,7 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between mb-5">
-              <h3 className="text-base font-bold text-white">Upload to Yedit Affiliates</h3>
+              <h3 className="text-base font-bold text-white">New yedit</h3>
               <button
                 onClick={() => { if (!uploading) setShowUpload(false); }}
                 className="text-white/40 hover:text-white cursor-pointer"
@@ -2314,6 +2309,113 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
               </div>
 
               <div>
+                <label className="text-xs text-white/40 mb-1 block">Songs off the trackers</label>
+                {uploadSongs.map((song, idx) => (
+                  <div key={song.id} className="flex items-center gap-2 mb-1.5">
+                    <Img src={song.image} w={64} alt="" className="w-8 h-8 rounded object-cover bg-white/5 shrink-0" />
+                    <input
+                      aria-label={`Title for ${song.originalName}`}
+                      className="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-lg px-2 py-1.5 text-xs text-white outline-none focus:border-[var(--theme-color)]"
+                      value={song.title}
+                      placeholder={song.originalName}
+                      onChange={e => setUploadSongs(prev => prev.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s)))}
+                      disabled={uploading}
+                    />
+                    <button type="button" aria-label="Remove" disabled={uploading} onClick={() => setUploadSongs(prev => prev.filter((_, i) => i !== idx))} className="text-white/30 hover:text-white/70 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                  </div>
+                ))}
+                {showUploadPicker ? (
+                  <div className="h-72 flex flex-col border border-white/10 rounded-lg">
+                    <TrackerSongPicker onPick={song => setUploadSongs(prev => [...prev, toTrackerSong(song)])} isAdded={song => uploadSongs.some(t => t.url === song.url)} />
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setShowUploadPicker(true)} disabled={uploading} className="w-full flex items-center justify-center gap-2 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white/60 hover:text-white cursor-pointer">
+                    <Plus className="w-3.5 h-3.5" /> Find songs on a tracker
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs text-white/40 mb-1 block">
+                  Your own files
+                </label>
+                <div
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm cursor-pointer hover:bg-white/8 transition-colors"
+                  onClick={() => !uploading && tracksInputRef.current?.click()}
+                >
+                  {uploadTracks.length > 0
+                    ? <span className="text-white/80">{uploadTracks.length} file{uploadTracks.length !== 1 ? 's' : ''} selected — click to add more</span>
+                    : <span className="text-white/40">Choose audio files…</span>}
+                </div>
+                <input
+                  ref={tracksInputRef}
+                  type="file"
+                  accept={AUDIO_ACCEPT}
+                  multiple
+                  className="hidden"
+                  onChange={e => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    if (files.length) setUploadTracks(prev => [...prev, ...files]);
+                  }}
+                />
+                {uploadTracks.length > 0 && (
+                  <ul className="mt-1 space-y-1 max-h-40 overflow-y-auto">
+                    {uploadTracks.map((f, idx) => {
+                      const prog = uploadProgress[f.name];
+                      return (
+                        <li key={idx} className="px-1">
+                          <div className="flex items-center gap-2 text-xs text-white/60">
+                            <span className="flex-1 truncate">{f.name}</span>
+                            {prog?.status === 'done' && <span className="text-green-400 text-[10px] shrink-0">Done</span>}
+                            {prog?.status === 'error' && <span className="text-red-400 text-[10px] shrink-0">Failed</span>}
+                            {prog?.status === 'uploading' && <span className="text-white/40 text-[10px] shrink-0">{prog.pct}%</span>}
+                            {!uploading && (
+                              <button
+                                type="button"
+                                onClick={() => setUploadTracks(prev => prev.filter((_, i) => i !== idx))}
+                                className="text-white/30 hover:text-white/70 shrink-0 cursor-pointer"
+                              ><X className="w-3 h-3" /></button>
+                            )}
+                          </div>
+                          {uploading && prog && (
+                            <div className="h-1 w-full bg-white/10 rounded-full mt-1 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${prog.status === 'error' ? 'bg-red-400' : 'bg-[var(--theme-color)]'}`}
+                                style={{ width: `${prog.status === 'done' ? 100 : prog.pct}%` }}
+                              />
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <label className="text-xs text-white/40 mb-1 block">Cover Art <span className="text-white/20">(optional)</span></label>
+                <div
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm cursor-pointer hover:bg-white/8 transition-colors flex items-center gap-2"
+                  onClick={() => !uploading && coverInputRef.current?.click()}
+                >
+                  {uploadCover
+                    ? <span className="text-white/80 truncate">{uploadCover.name}</span>
+                    : <span className="text-white/40">Choose image…</span>}
+                </div>
+                <input
+                  ref={coverInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={e => setUploadCover(e.target.files?.[0] ?? null)}
+                />
+              </div>
+
+              <details className="group">
+                <summary className="text-xs text-white/60 hover:text-white cursor-pointer">More details</summary>
+                <div className="space-y-4 pt-4">
+              <div>
                 <label className="text-xs text-white/40 mb-1 block">Source Artist</label>
                 <ArtistSelect value={uploadSourceArtist} onChange={setUploadSourceArtist} disabled={uploading} />
               </div>
@@ -2370,83 +2472,8 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
                 />
                 <label htmlFor="upload-allow-download" className="text-sm text-white/60 cursor-pointer">Allow track downloads</label>
               </div>
-
-              <div>
-                <label className="text-xs text-white/40 mb-1 block">Cover Art <span className="text-white/20">(optional)</span></label>
-                <div
-                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm cursor-pointer hover:bg-white/8 transition-colors flex items-center gap-2"
-                  onClick={() => !uploading && coverInputRef.current?.click()}
-                >
-                  {uploadCover
-                    ? <span className="text-white/80 truncate">{uploadCover.name}</span>
-                    : <span className="text-white/40">Choose image…</span>}
                 </div>
-                <input
-                  ref={coverInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={e => setUploadCover(e.target.files?.[0] ?? null)}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs text-white/40 mb-1 block">
-                  Tracks <span className="text-white/20">(audio files, multiple allowed)</span>
-                </label>
-                <div
-                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm cursor-pointer hover:bg-white/8 transition-colors"
-                  onClick={() => !uploading && tracksInputRef.current?.click()}
-                >
-                  {uploadTracks.length > 0
-                    ? <span className="text-white/80">{uploadTracks.length} file{uploadTracks.length !== 1 ? 's' : ''} selected — click to add more</span>
-                    : <span className="text-white/40">Choose audio files…</span>}
-                </div>
-                <input
-                  ref={tracksInputRef}
-                  type="file"
-                  accept={AUDIO_ACCEPT}
-                  multiple
-                  className="hidden"
-                  onChange={e => {
-                    const files = Array.from(e.target.files ?? []);
-                    e.target.value = '';
-                    if (files.length) setUploadTracks(prev => [...prev, ...files]);
-                  }}
-                />
-                {uploadTracks.length > 0 && (
-                  <ul className="mt-1 space-y-1 max-h-40 overflow-y-auto">
-                    {uploadTracks.map((f, idx) => {
-                      const prog = uploadProgress[f.name];
-                      return (
-                        <li key={idx} className="px-1">
-                          <div className="flex items-center gap-2 text-xs text-white/60">
-                            <span className="flex-1 truncate">{f.name}</span>
-                            {prog?.status === 'done' && <span className="text-green-400 text-[10px] shrink-0">Done</span>}
-                            {prog?.status === 'error' && <span className="text-red-400 text-[10px] shrink-0">Failed</span>}
-                            {prog?.status === 'uploading' && <span className="text-white/40 text-[10px] shrink-0">{prog.pct}%</span>}
-                            {!uploading && (
-                              <button
-                                type="button"
-                                onClick={() => setUploadTracks(prev => prev.filter((_, i) => i !== idx))}
-                                className="text-white/30 hover:text-white/70 shrink-0 cursor-pointer"
-                              ><X className="w-3 h-3" /></button>
-                            )}
-                          </div>
-                          {uploading && prog && (
-                            <div className="h-1 w-full bg-white/10 rounded-full mt-1 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all ${prog.status === 'error' ? 'bg-red-400' : 'bg-[var(--theme-color)]'}`}
-                                style={{ width: `${prog.status === 'done' ? 100 : prog.pct}%` }}
-                              />
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
+              </details>
 
               {uploadResult && (
                 <p className={`text-xs text-center ${uploadResult.ok ? 'text-green-400' : 'text-red-400'}`}>
@@ -2456,76 +2483,24 @@ export function YEditsView({ searchQuery, onPlaySong, currentSong, isPlaying, cl
 
               <button
                 onClick={doUpload}
-                disabled={uploading || !uploadCreator.trim() || !uploadAlbum.trim() || uploadTracks.length === 0}
+                disabled={uploading || !uploadCreator.trim() || !uploadAlbum.trim() || (uploadTracks.length === 0 && uploadSongs.length === 0)}
                 className="w-full py-2.5 rounded-lg bg-[var(--theme-color)] text-black text-xs font-bold hover:opacity-90 disabled:opacity-40 transition-opacity cursor-pointer flex items-center justify-center gap-2"
               >
                 {uploading
-                  ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading…</>
-                  : <><Upload className="w-3.5 h-3.5" /> Upload</>}
+                  ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Publishing…</>
+                  : <><Upload className="w-3.5 h-3.5" /> Publish</>}
               </button>
 
               <p className="text-[10px] text-white/20 text-center">
-                Uploads are public and visible to all users. Only share content you have permission to upload.
+                Yedits are public and visible to all users. Only share content you have permission to upload.
               </p>
             </div>
           </div>
         </div>,
         document.body
       )}
-      {/* Delete confirm modal */}
-      {deleteTarget && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
-          onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteResult(null); } }}
-        >
-          <div
-            className="bg-[#111] border border-white/10 rounded-xl w-full max-w-sm p-6 shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-white">Delete Project</h3>
-              <button
-                onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteResult(null); } }}
-                className="text-white/40 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-sm text-white/60 mb-1">
-              Delete <span className="text-white font-semibold">{deleteTarget.displayName}</span>?
-            </p>
-            <p className="text-xs text-white/30 mb-5">
-              This will permanently remove all {deleteTarget.songs.length} track{deleteTarget.songs.length !== 1 ? 's' : ''} and cover art. This cannot be undone.
-            </p>
-
-            {deleteResult && (
-              <p className={`text-xs text-center mb-3 ${deleteResult.ok ? 'text-green-400' : 'text-red-400'}`}>
-                {deleteResult.msg}
-              </p>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteResult(null); } }}
-                disabled={deleting}
-                className="flex-1 py-2 rounded-lg border border-white/10 text-white/60 text-xs font-bold hover:bg-white/5 disabled:opacity-40 transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => doDelete(deleteTarget)}
-                disabled={deleting}
-                className="flex-1 py-2 rounded-lg bg-red-600 text-white text-xs font-bold hover:bg-red-500 disabled:opacity-40 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                {deleting
-                  ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Deleting…</>
-                  : <><Trash2 className="w-3.5 h-3.5" /> Delete</>}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+      {deleteModal}
+      {noticeToast}
     </motion.div>
   );
 }

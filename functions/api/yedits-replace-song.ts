@@ -1,6 +1,7 @@
 import { AwsClient } from 'aws4fetch';
 import { json, options } from './_auth';
 import { checkOwnerOrClaim } from './_yedits-auth';
+import { isMediaType, baseType } from './_safeMedia';
 
 export const onRequestOptions: PagesFunction<Env> = async () => options();
 
@@ -38,7 +39,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const bucketHost = `${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
   const bucketName = 'yeditsgold-uploads';
   const url = `https://${bucketHost}/${bucketName}/${key.split('/').map(encodeURIComponent).join('/')}`;
-  const resolvedContentType = contentType || 'audio/mpeg';
+  // Media types only; the file is served back from our origin as this type.
+  const resolvedContentType = isMediaType(contentType) ? baseType(contentType) : 'audio/mpeg';
   const signed = await client.sign(url, {
     method: 'PUT',
     headers: { 'Content-Type': resolvedContentType },

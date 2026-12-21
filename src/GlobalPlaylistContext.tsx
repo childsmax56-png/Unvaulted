@@ -2,10 +2,11 @@ import { createContext, useContext, useState, useEffect, useRef, useCallback, Re
 import { UserPlaylist, PlaylistSong } from './types';
 import { ARTIST_LIST } from './artists/registry';
 import { eraArtwork } from './eraArtwork';
+import { onAuthChange } from './authEvents';
 import {
   GLOBAL_PLAYLISTS_KEY,
   scheduleGlobalPlaylistPush,
-  initGlobalPlaylistSync,
+  ensureGlobalPlaylistSync,
   isSyncLoggedIn,
 } from './globalPlaylistSync';
 
@@ -21,6 +22,9 @@ interface GlobalPlaylistContextValue {
   deletePlaylist: (id: string) => void;
   addToPlaylist: (playlistId: string, entry: PlaylistSong) => void;
   removeFromPlaylist: (playlistId: string, url: string, songName: string) => void;
+  // Adds the song, or takes it out if it's already there.
+  toggleInPlaylist: (playlistId: string, entry: PlaylistSong) => void;
+  importPlaylist: (playlist: Omit<UserPlaylist, 'id'>) => string;
   moveSong: (playlistId: string, from: number, to: number) => void;
   setCover: (id: string, cover: string) => void;
   refreshFavorites: () => void;
@@ -233,7 +237,10 @@ export function GlobalPlaylistProvider({ children }: { children: ReactNode }) {
     // Import this device's legacy per-tracker playlists, then pull the global
     // store and import any legacy ones that only live in the account.
     tryLocalMigrate();
-    void initGlobalPlaylistSync().then(() => tryCloudMigrate());
+    const sync = () => void ensureGlobalPlaylistSync().then(() => tryCloudMigrate());
+    sync();
+    // Signing in without a reload has to pull that account's playlists too.
+    const stopAuth = onAuthChange(() => { refreshFavorites(); sync(); });
     const onPlaylistsSync = () => setUserPlaylists(loadUserPlaylists());
     const onDataSync = () => { refreshFavorites(); void tryCloudMigrate(); };
     const onFocus = () => refreshFavorites();
@@ -242,6 +249,7 @@ export function GlobalPlaylistProvider({ children }: { children: ReactNode }) {
     window.addEventListener('vg-favorites-changed', onDataSync);
     window.addEventListener('focus', onFocus);
     return () => {
+      stopAuth();
       window.removeEventListener('vg-global-playlists-synced', onPlaylistsSync);
       window.removeEventListener('vg-data-synced', onDataSync);
       window.removeEventListener('vg-favorites-changed', onDataSync);
@@ -278,6 +286,16 @@ export function GlobalPlaylistProvider({ children }: { children: ReactNode }) {
       p.id !== playlistId ? p : { ...p, songs: p.songs.filter(s => !(s.songName === songName && s.url === url)) }
     ));
   };
+  const toggleInPlaylist = (playlistId: string, entry: PlaylistSong) => {
+    const has = userPlaylists.find(p => p.id === playlistId)?.songs.some(s => s.songName === entry.songName && s.url === entry.url);
+    if (has) removeFromPlaylist(playlistId, entry.url, entry.songName);
+    else addToPlaylist(playlistId, entry);
+  };
+  const importPlaylist = (playlist: Omit<UserPlaylist, 'id'>): string => {
+    const id = Math.random().toString(36).slice(2, 10);
+    setUserPlaylists(prev => [...prev, { id, name: playlist.name, cover: playlist.cover, songs: playlist.songs }]);
+    return id;
+  };
   const setCover = (id: string, cover: string) => {
     if (id === FAVORITES_ID) return;
     setUserPlaylists(prev => prev.map(p => p.id === id ? { ...p, cover } : p));
@@ -299,7 +317,7 @@ export function GlobalPlaylistProvider({ children }: { children: ReactNode }) {
   return (
     <GlobalPlaylistContext.Provider value={{
       playlists, favorites, createPlaylist, renamePlaylist, deletePlaylist,
-      addToPlaylist, removeFromPlaylist, moveSong, setCover, refreshFavorites,
+      addToPlaylist, removeFromPlaylist, toggleInPlaylist, importPlaylist, moveSong, setCover, refreshFavorites,
     }}>
       {children}
     </GlobalPlaylistContext.Provider>

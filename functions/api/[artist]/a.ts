@@ -49,9 +49,16 @@ const isCountsLabel = (s: string) => /^\d+\s+(OG|Full|Tagged|Partial|Snippets?|S
 
 // Words that say little about which era a name refers to.
 const ERA_STOPWORDS = new Set(['the', 'and', 'with', 'collaboration', 'collaborations', 'feat', 'prod', 'exec', 'album', 'tape', 'vol']);
-const eraWords = (s: string): Set<string> => new Set(
-  s.toLowerCase().normalize('NFKD').split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !ERA_STOPWORDS.has(w)),
-);
+const eraWords = (s: string): Set<string> => {
+  const lower = s.toLowerCase().normalize('NFKD');
+  return new Set([
+    ...lower.split(/[^a-z0-9]+/),
+    // Dotted acronyms count as one word: yegold's "K.T.S.E." song rows sit under
+    // a "Teyana Taylor - K.T.S.E." header, and split on the dots they leave
+    // only one-letter pieces to match on.
+    ...lower.split(/\s+/).map(w => w.replace(/[^a-z0-9]/g, '')),
+  ].filter(w => w.length >= 3 && !ERA_STOPWORDS.has(w)));
+};
 
 // Whether `short` uses an abbreviation of `full`'s title: an all-caps token of 3+
 // letters that spells the initials of consecutive words ("SITB" in "SITB / M&MST"

@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as audioStore from '../player/audioStore';
 import { getToken } from '../comments';
+import { youtubeId } from './listenTogether';
 
 export interface RoomSong {
   id: string;
@@ -60,6 +61,30 @@ function wsUrl(code: string): string {
 
 const DRIFT_TOLERANCE_S = 1.5;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRmQGAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YUAGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+// iOS only lets an <audio> element play after it has played inside a user
+// gesture, so play a 0.1s silent clip. Call from a click handler.
+export function unlockAudio(): void {
+  const a = audioStore.getAudioEl();
+  if (a) { a.src = SILENT_WAV; a.play().catch(() => {}); }
+}
+
+// The server drops messages over 20,000 characters and reads at most 100 songs
+// from each, so a long list goes up in pieces.
+const MAX_ADD_CHARS = 15_000;
+function chunkSongs(songs: NewRoomSong[]): NewRoomSong[][] {
+  const chunks: NewRoomSong[][] = [];
+  let cur: NewRoomSong[] = [];
+  let size = 0;
+  for (const s of songs) {
+    const len = JSON.stringify(s).length;
+    if (cur.length && (size + len > MAX_ADD_CHARS || cur.length >= 100)) { chunks.push(cur); cur = []; size = 0; }
+    cur.push(s);
+    size += len;
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
 
 export function useRoom(code: string) {
   const [status, setStatus] = useState<'connecting' | 'open' | 'closed' | 'notfound'>('connecting');
@@ -215,6 +240,18 @@ export function useRoom(code: string) {
       return;
     }
 
+    // YouTube entries are played by <RoomYouTube>; just keep the audio quiet.
+    if (youtubeId(cur.url)) {
+      if (!a.paused) a.pause();
+      if (loadedIdRef.current !== cur.id) {
+        loadedIdRef.current = cur.id;
+        loadingRef.current = null;
+        setBroken(null);
+        audioStore.setState({ currentSong: null, currentEra: null, playlist: [], currentSongIndex: -1, isPlaying: false });
+      }
+      return;
+    }
+
     if (loadedIdRef.current !== cur.id) {
       if (loadingRef.current === cur.id) return;
       loadingRef.current = cur.id;
@@ -260,7 +297,7 @@ export function useRoom(code: string) {
     const onError = () => {
       const r = roomRef.current;
       const cur = r && r.queue[r.index];
-      if (cur && loadedIdRef.current === cur.id) { setBroken(cur.id); send({ type: 'skip-broken', id: cur.id }); }
+      if (cur && loadedIdRef.current === cur.id && !youtubeId(cur.url)) { setBroken(cur.id); send({ type: 'skip-broken', id: cur.id }); }
     };
     a?.addEventListener('error', onError);
     return () => { window.clearInterval(t); a?.removeEventListener('error', onError); };
@@ -268,10 +305,7 @@ export function useRoom(code: string) {
 
   const startListening = useCallback(() => {
     // Called from a click: unlock audio playback for this page.
-    // iOS only lets an <audio> element play after it has played inside a user
-    // gesture, so play a 0.1s silent clip right here in the click.
-    const a = audioStore.getAudioEl();
-    if (a) { a.src = SILENT_WAV; a.play().catch(() => {}); }
+    unlockAudio();
     loadedIdRef.current = null;
     setLocalPaused(false);
     setListening(true);
@@ -281,7 +315,8 @@ export function useRoom(code: string) {
     status, room, you, chat, error, current, canControl, canQueue,
     listening, startListening, localPaused, setLocalPaused, broken,
     send,
-    addSongs: (songs: NewRoomSong[]) => send({ type: 'add', songs }),
+    addSongs: (songs: NewRoomSong[]) => chunkSongs(songs).forEach((part) => send({ type: 'add', songs: part })),
+    reportBroken: (id: string) => { setBroken(id); send({ type: 'skip-broken', id }); },
     targetPosition: () => (roomRef.current ? targetPosition(roomRef.current) : 0),
   };
 }

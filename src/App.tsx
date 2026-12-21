@@ -22,6 +22,7 @@ import { ContributorView } from './components/ContributorView';
 import { applyLiveEras, loadLiveEraArtwork } from './liveEraMeta';
 import { ERA_MAPPINGS, CUSTOM_ALBUM_INFO, matchesFilters, createSlug, getSongSlug, getCleanSongNameWithTags, isSongNotAvailable, looksLikeRealLink, isChallengeGatedAudioHost, formatTextForNotification, CUSTOM_IMAGES, HIDDEN_ALBUMS, ALBUM_RELEASE_DATES, ERA_DISCLAIMERS, getArtistName, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, handleDownloadFile, pixeldrainProxyBase } from './utils';
 import { isLastfmLoggedIn, saveLastfmSession, clearLastfmSession, scrobbleTrack, updateNowPlaying, cleanTrackName, parseArtistFromSong, cleanAlbumName, applyLastfmArtistOverride } from './lastfm';
+import { PlaylistsPanel } from './PlaylistsPage';
 import { logListen, isListeningLoggedIn } from './listening';
 import { SpotifyLinkPopup } from './components/SpotifyLinkPopup';
 import { isSpotifyLoggedIn, clearSpotifySession, startSpotifyAuth, handleSpotifyCallback } from './spotify';
@@ -370,6 +371,7 @@ export default function App() {
     if (path.startsWith('/socialmedia')) return 'socialmedia';
     if (path.startsWith('/remixes')) return 'remixes';
     if (path.startsWith('/samples')) return 'samples';
+    if (path.startsWith('/playlists')) return 'playlists';
     return 'music';
   });
 
@@ -535,6 +537,7 @@ export default function App() {
   const [volume, setVolume] = audioStore.usePlayerField('volume');
   const [currentArtwork] = audioStore.usePlayerField('currentArtwork');
   const [currentArtistLabel] = audioStore.usePlayerField('currentArtistLabel');
+  const [currentTracker] = audioStore.usePlayerField('currentTracker');
 
   // Initialise the shared volume/shuffle/loop once per session from this
   // artist's saved settings. Guarded inside the store so later artist mounts
@@ -1353,6 +1356,8 @@ export default function App() {
           setActiveCategory('recent');
         } else if (path.startsWith('/settings')) {
           setActiveCategory('settings');
+        } else if (path.startsWith('/playlists')) {
+          setActiveCategory('playlists');
         } else if (path.startsWith('/history')) {
           setActiveCategory('history');
         } else if (path.startsWith('/tracklists/')) {
@@ -1897,6 +1902,10 @@ export default function App() {
       if (!currentPath.startsWith('/concerts')) {
         window.history.pushState({ category: 'concerts' }, '', absPath('/concerts'));
       }
+    } else if (activeCategory === 'playlists') {
+      if (!currentPath.startsWith('/playlists')) {
+        window.history.pushState({ category: 'playlists' }, '', absPath('/playlists'));
+      }
     } else if (activeCategory === 'production') {
       if (!currentPath.startsWith('/production')) {
         window.history.pushState({ category: 'production' }, '', absPath('/production'));
@@ -1994,6 +2003,8 @@ export default function App() {
         setActiveCategory('recent-production');
       } else if (path.startsWith('/recent')) {
         setActiveCategory('recent');
+      } else if (path.startsWith('/playlists')) {
+        setActiveCategory('playlists');
       } else if (path.startsWith('/settings')) {
         setActiveCategory('settings');
       } else if (path.startsWith('/history')) {
@@ -2088,8 +2099,11 @@ export default function App() {
   const captureNowPlayingMeta = (song: Song, era: Era) => {
     const actualEraName = (song as any).realEra?.name || era.name;
     const artwork = song.image || CUSTOM_IMAGES[actualEraName] || (song as any).realEra?.image || era.image || 'https://i.ibb.co/mrK8W4rL/image-2026-03-22-142639537.png';
-    const artistLabel = parseArtistFromSong(song.name, song.extra, actualEraName);
-    audioStore.setState({ currentArtwork: artwork, currentArtistLabel: artistLabel });
+    // Playlist songs carry their own artist and tracker; this tracker's config
+    // would mislabel them.
+    const own = song as Song & { artist?: string; tracker?: string };
+    const artistLabel = own.artist || parseArtistFromSong(song.name, song.extra, actualEraName);
+    audioStore.setState({ currentArtwork: artwork, currentArtistLabel: artistLabel, currentTracker: own.tracker || ARTIST_SLUG });
   };
 
   // Stop every playback source except the one that's about to take over. Each
@@ -3395,6 +3409,15 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
             <AnimatePresence mode="wait">
               {activeCategory === 'settings' ? (
                 <SettingsView key="settings" onCategoryChange={setActiveCategory} searchQuery={searchQuery} eras={erasArray} artData={artData} stemsData={stemsData} miscData={miscData} />
+              ) : activeCategory === 'playlists' ? (
+                <PlaylistsPanel
+                  key="playlists"
+                  embedded
+                  onPlaySongs={(songs, index, shuffle) => {
+                    setIsShuffle(shuffle);
+                    void handlePlaySong(songs[index], (songs[index].realEra ?? { name: '', data: {} }) as Era, songs);
+                  }}
+                />
               ) : activeCategory === 'history' ? (
                 <HistoryView key="history" searchQuery={searchQuery} filters={filters} eras={erasArray} historyData={recentData} />
               ) : activeCategory === 'art' ? (
@@ -3778,7 +3801,7 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
               loopMode={loopMode}
               toggleLoop={() => setLoopMode((prev) => (prev + 1) % 3)}
               isFavorite={!isSpotifyActive && !isYoutubeActive && !isSoundCloudActive && currentSong ? favoriteKeys.some(k => k.songName === currentSong.name && k.url === (currentSong.url || (currentSong.urls && currentSong.urls[0]) || '')) : false}
-              toggleFavorite={!isSpotifyActive && !isYoutubeActive && !isSoundCloudActive && currentSong ? () => toggleFavorite(currentSong, currentEra?.name || '') : undefined}
+              toggleFavorite={!isSpotifyActive && !isYoutubeActive && !isSoundCloudActive && currentSong && (!currentTracker || currentTracker === ARTIST_SLUG) ? () => toggleFavorite(currentSong, currentEra?.name || '') : undefined}
               onShowQueue={() => setShowQueue(true)}
               showQueue={showQueue}
               setShowQueue={setShowQueue}
@@ -4085,7 +4108,7 @@ let relatedErasArray = (Object.values(data.eras || {}) as Era[])
           url.searchParams.delete('playlist');
           window.history.replaceState({}, '', url.toString());
         }}
-        onNavigatePlaylists={() => { window.location.href = '/playlists'; }}
+        onNavigatePlaylists={() => handleCategoryChange('playlists')}
       />
     )}
     </PlaylistProvider>

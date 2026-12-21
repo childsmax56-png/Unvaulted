@@ -12,8 +12,11 @@ import { useNavigate } from 'react-router-dom';
 import { Home, Play, Pause, ChevronDown, RefreshCw, Sparkles, ExternalLink, Music2 } from 'lucide-react';
 import * as audioStore from './player/audioStore';
 import { buildRecommendations, RecSong } from './recommendations';
-import { isListeningLoggedIn } from './listening';
-import { Img } from './utils';
+import { loadStarterFeed, readFavoriteTrackers, displayTitle } from './homeFeed';
+import { AddToPlaylistButton } from './components/AddToPlaylistButton';
+import { ListenTogetherButton } from './rooms/ListenTogetherButton';
+import { toRoomSongs } from './rooms/listenTogether';
+import { formatTextWithTags, Img } from './utils';
 
 const ACCENT = '#7C5CFF';
 
@@ -38,10 +41,11 @@ export function ForYouPage() {
   const load = useCallback(async () => {
     setStatus('loading');
     const result = await buildRecommendations();
-    if (result.reason === 'not_signed_in') { setStatus('not_signed_in'); return; }
-    if (result.songs.length === 0) { setStatus('no_history'); return; }
-    songsRef.current = result.songs;
-    setSongs(result.songs);
+    // No history to go on yet: start from fresh leaks and standouts instead.
+    const feed = result.songs.length ? result.songs : await loadStarterFeed(readFavoriteTrackers());
+    if (feed.length === 0) { setStatus(result.reason === 'not_signed_in' ? 'not_signed_in' : 'no_history'); return; }
+    songsRef.current = feed;
+    setSongs(feed);
     setActiveIndex(0);
     activeIndexRef.current = 0;
     startedRef.current = false;
@@ -49,7 +53,6 @@ export function ForYouPage() {
   }, []);
 
   useEffect(() => {
-    if (!isListeningLoggedIn()) { setStatus('not_signed_in'); return; }
     void load();
   }, [load]);
 
@@ -143,7 +146,7 @@ export function ForYouPage() {
           {status === 'loading' && (
             <>
               <Sparkles className="w-10 h-10 animate-pulse" style={{ color: ACCENT }} />
-              <p className="text-white/60 text-sm">Building your feed from what you’ve been playing…</p>
+              <p className="text-white/60 text-sm">Building your feed…</p>
             </>
           )}
           {status === 'not_signed_in' && (
@@ -226,7 +229,7 @@ export function ForYouPage() {
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full mb-3 text-[11px] font-semibold" style={{ background: `${ACCENT}22`, color: ACCENT, border: `1px solid ${ACCENT}44` }}>
                     <Sparkles className="w-3 h-3" /> {song.reason}
                   </div>
-                  <h2 className="text-xl font-black tracking-tight leading-tight truncate">{song.name}</h2>
+                  <h2 className="text-xl font-black tracking-tight leading-tight truncate">{formatTextWithTags(song.name.split('\n')[0])}</h2>
                   <p className="text-sm text-white/60 mt-1 truncate">{song.artist} • {song.eraName}</p>
                 </div>
               </div>
@@ -239,6 +242,14 @@ export function ForYouPage() {
                 <RailButton label="Next" onClick={goNext}>
                   <ChevronDown className="w-6 h-6" />
                 </RailButton>
+                <div className="flex flex-col items-center gap-1 text-white/90">
+                  <AddToPlaylistButton song={song} eraName={song.eraName} url={song.url!} tracker={song.tracker} className="!text-white/90 !w-12 !h-12 flex items-center justify-center rounded-full bg-white/15 [&>svg]:!w-5 [&>svg]:!h-5" />
+                  <span className="text-[10px] font-medium">Playlist</span>
+                </div>
+                <div className="flex flex-col items-center gap-1 text-white/90">
+                  <ListenTogetherButton title={displayTitle(song.name)} songs={toRoomSongs([song])} className="!text-white/90 !w-12 !h-12 flex items-center justify-center !rounded-full bg-white/15 [&>svg]:!w-5 [&>svg]:!h-5" />
+                  <span className="text-[10px] font-medium">Together</span>
+                </div>
                 <RailButton label="Open tracker" onClick={() => navigate(`/${song.tracker}`)}>
                   <ExternalLink className="w-5 h-5" />
                 </RailButton>

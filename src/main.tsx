@@ -15,7 +15,7 @@ import { buildCommunityConfig } from './artists/communityConfigBase.ts';
 import { recordArtistVisit } from './visits.ts';
 import { MyTrackerPage } from './MyTrackerPage.tsx';
 import { SnippetGamePage } from './SnippetGamePage.tsx';
-import { YEditsGoldPage } from './YEditsGoldPage.tsx';
+import { YeditsPage } from './YeditsPage.tsx';
 import { ListeningStatsPage } from './ListeningStatsPage.tsx';
 import { ForYouPage } from './ForYouPage.tsx';
 import { TierListPage } from './TierListPage.tsx';
@@ -28,21 +28,24 @@ import { PlaylistsPage } from './PlaylistsPage.tsx';
 import { ProducersPage } from './ProducersPage.tsx';
 import { TrackerArchivePage } from './TrackerArchivePage.tsx';
 import { ChangesPage } from './ChangesPage.tsx';
+import { MostPlayedPage } from './MostPlayedPage.tsx';
 import { AlertsPage } from './AlertsPage.tsx';
-import { RoomsPage } from './RoomsPage.tsx';
+import { ListenTogetherDialog } from './rooms/ListenTogetherDialog.tsx';
 import { RoomPage } from './RoomPage.tsx';
 import { AdminPage } from './AdminPage.tsx';
 import { ProfilePage } from './ProfilePage.tsx';
 import { GlobalPlaylistProvider } from './GlobalPlaylistContext.tsx';
 import { GlobalMiniPlayer } from './player/GlobalMiniPlayer.tsx';
+import { GlobalPlayer } from './player/GlobalPlayer.tsx';
 import { GlobalSpotifyHost } from './player/GlobalSpotifyHost.tsx';
 
 // Top-level path segments that are app routes, not trackers. Anything else is a
 // tracker slug (official registry first, then the community fallback).
 const RESERVED_TOP_SEGMENTS = new Set([
-  'my-tracker', 'game', 'guess', 'yeditsgold', 'listening', 'tierlist',
+  'my-tracker', 'game', 'guess', 'yedits', 'yeditsgold', 'listening', 'tierlist',
   'terms', 'privacy', 'download', 'create-tracker', 'community', 'playlists',
   'foryou', 'admin', 'u', 'producers', 'archive', 'changes', 'alerts', 'rooms',
+  'most-played',
 ]);
 
 // iOS WebKit doesn't always clamp/reset the window scroll on client-side route
@@ -65,7 +68,10 @@ function GlobalPlayerMount() {
   // routes (and the landing page) show the standalone mini player.
   const onArtistRoute = !!firstSegment && !RESERVED_TOP_SEGMENTS.has(firstSegment);
   if (onArtistRoute) return null;
-  return <><GlobalSpotifyHost /><GlobalMiniPlayer /></>;
+  // Rooms drive playback themselves and keep the simple mini player; everywhere
+  // else gets the trackers' full player.
+  const inRoom = firstSegment === 'rooms';
+  return <><GlobalSpotifyHost />{inRoom ? <GlobalMiniPlayer /> : <GlobalPlayer />}</>;
 }
 
 // Mounts the shared tracker <App> for a community (DB-backed) tracker after
@@ -164,7 +170,8 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/" element={<SettingsProvider><LandingPage /></SettingsProvider>} />
           <Route path="/my-tracker" element={<SettingsProvider><MyTrackerPage /></SettingsProvider>} />
           <Route path="/guess" element={<SnippetGamePage />} />
-          <Route path="/yeditsgold" element={<SettingsProvider><YEditsGoldPage /></SettingsProvider>} />
+          <Route path="/yedits/*" element={<SafeTop><YeditsPage /></SafeTop>} />
+          <Route path="/yeditsgold/*" element={<Navigate to="/yedits" replace />} />
           <Route path="/listening" element={<SafeTop><SettingsProvider><ListeningStatsPage /></SettingsProvider></SafeTop>} />
           <Route path="/foryou" element={<SettingsProvider><ForYouPage /></SettingsProvider>} />
           <Route path="/tierlist" element={<SafeTop><SettingsProvider><TierListPage /></SettingsProvider></SafeTop>} />
@@ -181,14 +188,18 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/archive/:tab" element={<SafeTop><TrackerArchivePage /></SafeTop>} />
           <Route path="/changes" element={<SafeTop><ChangesPage /></SafeTop>} />
           <Route path="/changes/:slug" element={<SafeTop><ChangesPage /></SafeTop>} />
+          <Route path="/most-played" element={<SafeTop><MostPlayedPage /></SafeTop>} />
+          <Route path="/most-played/:slug" element={<SafeTop><MostPlayedPage /></SafeTop>} />
           <Route path="/alerts" element={<SafeTop><AlertsPage /></SafeTop>} />
-          <Route path="/rooms" element={<SafeTop><RoomsPage /></SafeTop>} />
+          {/* The old lobby: rooms now start from any song, album or video. */}
+          <Route path="/rooms" element={<Navigate to="/" replace />} />
           <Route path="/rooms/:code" element={<SafeTop><RoomPage /></SafeTop>} />
           <Route path="/create-tracker" element={<SafeTop><SettingsProvider><CreateTrackerPage /></SettingsProvider></SafeTop>} />
           <Route path="/create-tracker/:id" element={<SafeTop><SettingsProvider><CreateTrackerPage /></SettingsProvider></SafeTop>} />
           <Route path="/:artist/*" element={<ArtistRoute />} />
         </Routes>
         <GlobalPlayerMount />
+        <ListenTogetherDialog />
       </BrowserRouter>
       </GlobalPlaylistProvider>
       <DownloadProgressWidget />

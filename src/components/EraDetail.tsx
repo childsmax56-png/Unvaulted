@@ -8,7 +8,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { EraBannerLayers } from './EraBannerLayers';
 import { formatTextWithTags, getCleanSongNameWithTags, matchesFilters, createSlug, getSongSlug, ALBUM_RELEASE_DATES, isSongNotAvailable, looksLikeRealLink, ALBUM_DESCRIPTIONS, ERA_DISCLAIMERS, HIDDEN_ALBUMS, CUSTOM_IMAGES, getArtistName, buildArtistTag, buildTitleTag, buildDownloadName, songCredits, handleDownloadFile, resolveUrl, prepareAudioDownload, formatTextForNotification, parseNoteDescription, cleanSongDate, ERA_THEMES , Img, sanitizeFilename, runWithConcurrencyLimit} from '../utils';
 import { activeConfig } from '../artists/activeConfig';
-import { eraArtwork } from '../eraArtwork';
+import { buildPlaylistEntry } from '../playlistEntry';
 import { addItemsToGlobalTierList, readGlobalTierLists } from '../tierListStore';
 import { SongTitle, SongExtra } from './SongTitle';
 import { saveAs } from 'file-saver';
@@ -19,6 +19,8 @@ import { SiLastdotfm } from 'react-icons/si';
 import { MvEntry, RemixEntry, SampleEntry } from '../App';
 import { AddToPlaylistButton } from './AddToPlaylistButton';
 import { CommentButton } from './CommentButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { roomSongsFrom } from '../rooms/fromView';
 import { NoteButton } from './NoteButton';
 import { FollowButton } from './FollowButton';
 import { ReportLinkButton } from './ReportLinkButton';
@@ -506,10 +508,7 @@ export function EraDetail({ era, onBack, onPlaySong, searchQuery = '', filters, 
     const toAdd = getSelectedPlayableSongs();
     toAdd.forEach(song => {
       const rawUrl = song.url || (song.urls && song.urls.length > 0 ? song.urls[0] : '');
-      const cleanSong = { ...song };
-      delete (cleanSong as any).realEra;
-      const entryEra = (song as any).realEra?.name || era.name;
-      addToPlaylist(playlistId, { songName: song.name, eraName: entryEra, url: rawUrl, song: cleanSong, tracker: activeConfig.slug, image: eraArtwork(activeConfig.slug, entryEra) || (song as any).realEra?.image || era.image || song.image || activeConfig.logoUrl, artist: activeConfig.getArtistName(entryEra) });
+      addToPlaylist(playlistId, buildPlaylistEntry(song, { eraName: (song as any).realEra?.name || era.name, url: rawUrl }));
     });
     setToastMessage(`Added ${toAdd.length} song${toAdd.length !== 1 ? 's' : ''} to playlist`);
     setTimeout(() => setToastMessage(null), 3000);
@@ -747,6 +746,7 @@ export function EraDetail({ era, onBack, onPlaySong, searchQuery = '', filters, 
                     <Share2 className="w-4 h-4" />
                   </button>
                 )}
+                <ListenTogetherButton variant="pill" title={era.name} songs={() => roomSongsFrom(Object.values(era.data || {}).flat() as Song[], era.name, era.image)} />
                 {era.name !== 'Favorites' && era.name !== 'Recent Leaks' && (
                   <CommentButton
                     tracker={activeConfig.slug}
@@ -1204,6 +1204,7 @@ export function EraDetail({ era, onBack, onPlaySong, searchQuery = '', filters, 
                               />
                             );
                           })()}
+                          {!isEmpty && !isDead && <ListenTogetherButton title={song.name} songs={roomSongsFrom([song], era.name, era.image)} className="hidden sm:block" />}
                           {!isEmpty && !isDead && !activeConfig.community && (
                             <ReportLinkButton
                               tracker={activeConfig.slug}

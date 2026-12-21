@@ -14,7 +14,7 @@ import {
   ChevronUp, ChevronDown, ChevronLeft, Play, Pause, Layers, Users, MessageCircle,
   ListMusic, LayoutGrid, Settings, Check, Plus, Search, Mic2, ListOrdered, Share2, Download,
   Star, Disc3, Moon, ArrowUp, ArrowDown, Pencil,
-} from 'lucide-react';
+ Radio } from 'lucide-react';
 import { useSettings } from '../SettingsContext';
 import {
   useSleepTimer, setSleepTimerMinutes, setSleepTimerEndOfTrack, cancelSleepTimer, formatRemaining,
@@ -114,6 +114,7 @@ export const QUICK_ACCESS_TILES = [
   { id: 'credits', label: 'Credits' },
   { id: 'comments', label: 'Comments' },
   { id: 'playlists', label: 'Add to playlist' },
+  { id: 'together', label: 'Listen together' },
   { id: 'trackers', label: 'Other trackers' },
   { id: 'settings', label: 'Settings' },
   { id: 'lyrics', label: 'Lyrics' },
@@ -135,7 +136,7 @@ export function QuickAccessSheet({
   currentSong, era, artistName, artwork, isPlaying, togglePlay, currentTime, duration, onSeek,
   eras, onPlaySong, canComment, onOpenComments, playlists, onAddToPlaylist, onCreatePlaylist, onOpenSettings,
   lyricsDisabledReason, onOpenLyrics, onOpenQueue, onShare, onDownload, isFavorite, onToggleFavorite, onOpenEra,
-  onOpenPerson,
+  onOpenPerson, onListenTogether,
 }: {
   currentSong: Song;
   era: Era | null;
@@ -159,6 +160,7 @@ export function QuickAccessSheet({
   onOpenLyrics: () => void;
   onOpenQueue?: () => void;
   onShare?: () => void;
+  onListenTogether?: () => void;
   // Each is left undefined when the action isn't available for this song.
   onDownload?: () => void;
   isFavorite?: boolean;
@@ -268,6 +270,7 @@ export function QuickAccessSheet({
     credits: { label: 'Credits', icon: <Users className="w-5 h-5" />, onClick: () => setPanel('credits') },
     comments: { label: 'Comments', icon: <MessageCircle className="w-5 h-5" />, onClick: onOpenComments, disabled: !canComment, title: canComment ? undefined : 'No comment thread for this song' },
     playlists: { label: 'Add to playlist', icon: <ListMusic className="w-5 h-5" />, onClick: () => setPanel('playlists') },
+    together: { label: 'Listen together', icon: <Radio className="w-5 h-5" />, onClick: () => { close(); onListenTogether?.(); }, disabled: !onListenTogether, title: onListenTogether ? undefined : 'Rooms play audio files and YouTube videos' },
     trackers: { label: 'Other trackers', icon: <LayoutGrid className="w-5 h-5" />, onClick: () => setPanel('trackers') },
     settings: { label: 'Settings', icon: <Settings className="w-5 h-5" />, onClick: () => { close(); onOpenSettings?.(); }, disabled: !onOpenSettings },
     lyrics: { label: 'Lyrics', icon: <Mic2 className="w-5 h-5" />, onClick: () => { close(); onOpenLyrics(); }, disabled: !!lyricsDisabledReason, title: lyricsDisabledReason },

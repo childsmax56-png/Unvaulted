@@ -65,7 +65,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       const newKey = `${newFolderPath}/${filename}`;
       const obj = await context.env.YEDITS_BUCKET.get(oldKey);
       if (!obj) continue;
-      await context.env.YEDITS_BUCKET.put(newKey, obj.body, { httpMetadata: obj.httpMetadata });
+      await context.env.YEDITS_BUCKET.put(newKey, obj.body, { httpMetadata: obj.httpMetadata, customMetadata: obj.customMetadata });
       await context.env.YEDITS_BUCKET.delete(oldKey);
     }
 

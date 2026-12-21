@@ -1,3 +1,4 @@
+import { isRasterImageType, hardenMediaHeaders } from './_safeMedia';
 import { getSheetImageTokens } from './[artist]/_htmlview';
 
 // GET /api/sheet-image?s=<sheetId>&g=<gid>&k=<key>&w=<width> — serves a Google
@@ -17,11 +18,11 @@ const BROWSER_TTL = 24 * 60 * 60;
 const R2_MAX_AGE = 24 * 60 * 60 * 1000;
 
 const imageResponse = (body: ReadableStream | ArrayBuffer | null, type: string) => new Response(body, {
-  headers: {
-    'Content-Type': type,
+  headers: hardenMediaHeaders(new Headers({
+    'Content-Type': isRasterImageType(type) ? type : 'image/jpeg',
     'Cache-Control': `public, max-age=${BROWSER_TTL}`,
     'Access-Control-Allow-Origin': '*',
-  },
+  })),
 });
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -58,7 +59,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
         headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'image/*' },
       });
       type = upstream.headers.get('content-type') ?? '';
-      if (upstream.ok && type.startsWith('image/')) image = await upstream.arrayBuffer();
+      if (upstream.ok && isRasterImageType(type)) image = await upstream.arrayBuffer();
     }
   } catch {
     // fall through to a stale R2 copy, if any

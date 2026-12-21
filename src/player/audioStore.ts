@@ -14,9 +14,11 @@
 // and controllable on routes where App is not mounted (e.g. the landing page).
 
 import axios from 'axios';
+import { isMegaTrackUrl, megaTrackStreamUrl } from './megaStream';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { Song, Era } from '../types';
-import { parseArtistFromSong } from '../lastfm';
+import { parseArtistFromSong, cleanTrackName, cleanAlbumName } from '../lastfm';
+import { recordSongPlay } from '../songPlays';
 import { pixeldrainProxyBase, isChallengeGatedAudioHost, fixMzstaticUrl, needsPageResolve, resolveImbbUrl } from '../utils';
 import { activeConfig } from '../artists/activeConfig';
 import { sheetCoverFor } from './sheetCovers';
@@ -43,6 +45,9 @@ export interface AudioState {
   // different artist's tracker (where the active config would resolve wrongly).
   currentArtwork: string;
   currentArtistLabel: string;
+  // Slug of the tracker the song came from ('' when it isn't on one), so the
+  // player saves it under the right tracker while another one is open.
+  currentTracker: string;
   // True while a Spotify Web Playback device is connected on a non-artist
   // route (see GlobalSpotifyHost), so Spotify links can play in the page.
   spotifyReady: boolean;
@@ -65,6 +70,7 @@ const initialState: AudioState = {
   activePlayer: 'audio',
   currentArtwork: '',
   currentArtistLabel: '',
+  currentTracker: '',
   spotifyReady: false,
 };
 
@@ -138,6 +144,7 @@ export function getAudioEl(): HTMLAudioElement | null {
 
   el.addEventListener('timeupdate', () => {
     if (!el) return;
+    trackSongPlay(el);
     setState({ currentTime: el.currentTime });
     maybeAdvanceBeforeEnd(el);
   });
@@ -314,6 +321,7 @@ function playSpotifySong(opts: { song: Song; era: Era; playlist: Song[]; index: 
     duration: parseTrackLength((opts.song as any).track_length),
     currentArtwork: (opts.song as any).image || opts.song.image || opts.era?.image || '',
     currentArtistLabel: (opts.song as any).artist || parseArtistFromSong(opts.song.name, opts.song.extra, opts.era?.name),
+    currentTracker: (opts.song as any).tracker || (opts.playlist === state.playlist ? state.currentTracker : ''),
   };
   if (state.isShuffle && opts.playlist !== state.playlist) {
     patch.shuffledQueue = generateShuffledQueue(opts.playlist.length, opts.index);
@@ -386,7 +394,9 @@ export async function pillowsStreamUrl(id: string): Promise<string> {
 }
 
 export async function resolveStreamUrl(rawUrl: string): Promise<string> {
-  if (rawUrl.includes('imgur.gg/f/')) {
+  if (isMegaTrackUrl(rawUrl)) {
+    return megaTrackStreamUrl(rawUrl);
+  } else if (rawUrl.includes('imgur.gg/f/')) {
     const id = rawUrl.split('/f/')[1];
     const host = new URL(rawUrl).host;
     const res = await axios.get(`https://${host}/api/file/${id}`);
@@ -413,6 +423,7 @@ export async function resolveStreamUrl(rawUrl: string): Promise<string> {
 export function isDirectlyPlayableAudio(rawUrl: string): boolean {
   if (isChallengeGatedAudioHost(rawUrl)) return false;
   return (
+    isMegaTrackUrl(rawUrl) ||
     rawUrl.includes('pillows.su/f/') ||
     rawUrl.includes('pillowcase.su/f/') ||
     rawUrl.includes('imgur.gg/f/') ||
@@ -504,6 +515,49 @@ export function setVolume(v: number) {
   setState({ volume: v });
 }
 
+// --- Global play count (most played leaderboard, functions/api/song-plays) --
+// Lives here rather than in <App> so a play counts wherever it was started:
+// a tracker, For you, playlists or the leaderboard itself. A play counts once
+// it's past halfway or 4 minutes in (the scrobble rule) AND at least 30
+// seconds were actually heard, so restoring a half-played song on reload or
+// seeking to the end doesn't count.
+const PLAY_MIN_HEARD_SEC = 30;
+let playCountSong: Song | null = null;
+let playCountHeard = 0;
+let playCountLastTime = 0;
+let playCountDone = false;
+
+function trackSongPlay(el: HTMLAudioElement): void {
+  const song = state.currentSong;
+  if (!song || state.activePlayer !== 'audio') return;
+  if (song !== playCountSong) {
+    playCountSong = song;
+    playCountHeard = 0;
+    playCountDone = false;
+    playCountLastTime = el.currentTime;
+    return;
+  }
+  const t = el.currentTime;
+  const delta = t - playCountLastTime;
+  playCountLastTime = t;
+  // Only normal forward playback counts as heard; seeks jump by more.
+  if (!el.paused && delta > 0 && delta < 2) playCountHeard += delta;
+  if (playCountDone) return;
+  const dur = el.duration;
+  if (!(dur > 30) || playCountHeard < PLAY_MIN_HEARD_SEC) return;
+  if (!(t > dur / 2 || t > 240)) return;
+  const tracker = state.currentTracker || activeConfig.slug;
+  const eraName = (song as any).realEra?.name || state.currentEra?.name || '';
+  const baseName = song.name.replace(/ \[Fake\]$/i, '');
+  if (!tracker || !baseName) return;
+  playCountDone = true;
+  recordSongPlay({
+    artistSlug: tracker,
+    eraName: cleanAlbumName(eraName).replace(/ \[Fake\]$/i, ''),
+    track: cleanTrackName(baseName, song.extra, true, false, false),
+  });
+}
+
 // Load and play an already-resolved audio stream. App's handlePlaySong calls
 // this; the store's own advance path also uses it on routes without App.
 export function playAudioStream(opts: {
@@ -540,6 +594,7 @@ export function playAudioStream(opts: {
   patch.currentArtistLabel = opts.artistLabel !== undefined
     ? opts.artistLabel
     : (opts.song as any).artist || parseArtistFromSong(opts.song.name, opts.song.extra, opts.era?.name);
+  patch.currentTracker = (opts.song as any).tracker || (opts.playlist === state.playlist ? state.currentTracker : '');
   setState(patch);
   const a = getAudioEl();
   if (a) {
@@ -878,6 +933,7 @@ function advancePrefetchedSync(): boolean {
     isPlaying: true,
     currentArtwork: (song as any).image || song.image || era?.image || '',
     currentArtistLabel: (song as any).artist || parseArtistFromSong(song.name, song.extra, era?.name),
+    currentTracker: (song as any).tracker || state.currentTracker,
   });
   updateMediaSession();
   nextResolved = null;

@@ -16,6 +16,10 @@ import * as audioStore from './audioStore';
 import { parseArtistFromSong } from '../lastfm';
 import { CUSTOM_IMAGES, formatTextWithTags, Img } from '../utils';
 import { CommentButton } from '../components/CommentButton';
+import { AddToPlaylistButton } from '../components/AddToPlaylistButton';
+import { ListenTogetherButton } from '../rooms/ListenTogetherButton';
+import { toRoomSong } from '../rooms/listenTogether';
+import { useLocation } from 'react-router-dom';
 import { FullScreenPlayer } from '../components/FullScreenPlayer';
 import { Era } from '../types';
 
@@ -28,6 +32,7 @@ function formatTime(seconds: number) {
 
 export function GlobalMiniPlayer() {
   const state = audioStore.useAudioState();
+  const inRoom = useLocation().pathname.startsWith('/rooms/');
   const [closed, setClosed] = useState(false);
   const [seeking, setSeeking] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -47,6 +52,8 @@ export function GlobalMiniPlayer() {
     ? currentSong.name.substring(currentSong.name.indexOf(' - ') + 3)
     : currentSong.name;
   const artistName = currentArtistLabel || parseArtistFromSong(currentSong.name, currentSong.extra, actualEraName);
+  const tracker = (currentSong as any).tracker || state.currentTracker || undefined;
+  const roomSong = inRoom ? null : toRoomSong(currentSong, { era: actualEraName, tracker, artist: artistName, image: imgUrl });
   const progress = duration ? (currentTime / duration) * 100 : 0;
 
   const seekFromClientX = (clientX: number, el: HTMLDivElement) => {
@@ -139,7 +146,7 @@ export function GlobalMiniPlayer() {
               </div>
             </div>
             <div className="min-w-0">
-              <div className="text-white font-bold break-words whitespace-normal leading-tight text-sm md:text-base pr-2">{formatTextWithTags(titleDisplay)}</div>
+              <div className="text-white font-bold break-words line-clamp-2 leading-tight text-sm md:text-base pr-2">{formatTextWithTags(titleDisplay)}</div>
               <div className="text-white/50 text-xs truncate mt-0.5">{artistName} • {formatTextWithTags(currentSong.extra || (currentSong as any).realEra?.name || currentEra?.name)}</div>
             </div>
           </div>
@@ -187,8 +194,14 @@ export function GlobalMiniPlayer() {
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 md:gap-4 col-start-2 col-end-3 row-start-1 md:flex-1">
+          <div className="flex items-center justify-end gap-1 md:gap-4 col-start-2 col-end-3 row-start-1 md:flex-1">
             <AirPlayButton className="w-8 h-8" />
+            {currentSong.url && tracker && (
+              <AddToPlaylistButton song={currentSong} eraName={actualEraName} url={currentSong.url} tracker={tracker} variant="player" />
+            )}
+            {roomSong && (
+              <ListenTogetherButton title={titleDisplay} songs={[roomSong]} position={() => currentTime} variant="player" />
+            )}
             {currentSong.commentKey && currentSong.commentTracker && (
               <CommentButton
                 tracker={currentSong.commentTracker}
@@ -211,7 +224,7 @@ export function GlobalMiniPlayer() {
                 title="Volume"
               />
             </div>
-            <button onClick={() => setExpanded(true)} className="w-8 h-8 flex items-center justify-center text-white/40 hover:text-white transition-colors cursor-pointer" title="Full screen player">
+            <button onClick={() => setExpanded(true)} className="hidden md:flex w-8 h-8 items-center justify-center text-white/40 hover:text-white transition-colors cursor-pointer" title="Full screen player">
               <Maximize2 className="w-4 h-4" />
             </button>
             <button onClick={() => setClosed(true)} className="w-8 h-8 flex items-center justify-center text-white/40 hover:text-white transition-colors cursor-pointer" title="Hide player">
