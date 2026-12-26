@@ -1,6 +1,7 @@
 import { getLiveTabRef } from './_sheets';
 import { fetchSheetRowImages } from './_htmlview';
 import { parseEraHeaderName } from './_eraNames';
+import { isBlockedEraCover, mentionsBlockedSheetImage } from '../_takedowns';
 
 // GET /api/{slug}/era-meta — era covers + descriptions read live from the
 // tracker's Unreleased tab.
@@ -16,7 +17,7 @@ import { parseEraHeaderName } from './_eraNames';
 
 const CACHE_TTL = 15 * 60;
 // Bump when the response shape/parsing changes so stale edge entries are skipped.
-const CACHE_VERSION = 6;
+const CACHE_VERSION = 7;
 
 const json = (data: unknown, maxAge: number) => new Response(JSON.stringify(data), {
   headers: {
@@ -69,7 +70,9 @@ export const onRequestGet: PagesFunction = async (context) => {
     if (!name) return;
     // The cover is the first image outside the name cell (which may hold a title logo).
     const coverIdx = row.imageCells.findIndex(c => c !== nameAt);
-    const image = row.images[coverIdx === -1 ? 0 : coverIdx];
+    let image: string | undefined = row.images[coverIdx === -1 ? 0 : coverIdx];
+    // Taken-down covers (see _takedowns.ts): leave the era to the config's image.
+    if (isBlockedEraCover(artist, name) || mentionsBlockedSheetImage(image)) image = undefined;
     const description = cells
       .filter((c, ci) => ci !== nameAt && c.length >= 60 && !/^https?:\/\//i.test(c) && !isCountsText(c) && !/^\(\d/.test(c))
       .sort((a, b) => b.length - a.length)[0];

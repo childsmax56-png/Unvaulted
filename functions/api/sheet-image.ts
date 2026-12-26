@@ -1,5 +1,6 @@
 import { isRasterImageType, hardenMediaHeaders } from './_safeMedia';
 import { getSheetImageTokens } from './[artist]/_htmlview';
+import { isBlockedSheetImage } from './_takedowns';
 
 // GET /api/sheet-image?s=<sheetId>&g=<gid>&k=<key>&w=<width> — serves a Google
 // Sheets in-cell image (live era covers / Art-tab images, see
@@ -33,6 +34,18 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const width = Math.min(Math.max(parseInt(url.searchParams.get('w') ?? '800', 10) || 800, 64), 2000);
   if (!/^[A-Za-z0-9_-]{20,80}$/.test(sheetId) || !/^\d{1,12}$/.test(gid) || !/^[0-9a-f]{16}-\d{1,3}$/.test(key)) {
     return new Response('Bad image reference', { status: 400 });
+  }
+
+  // Taken down after a copyright notice (see _takedowns.ts). Checked before the
+  // caches so no stored copy is served, and the R2 copies are deleted.
+  if (isBlockedSheetImage(sheetId, gid, key)) {
+    const bucket = context.env.YEDITS_BUCKET;
+    if (bucket) {
+      context.waitUntil(bucket.list({ prefix: `sheet-images/${sheetId}/${gid}/${key}-w` })
+        .then(l => Promise.all(l.objects.map(o => bucket.delete(o.key))))
+        .catch(() => {}));
+    }
+    return new Response('Removed', { status: 451, headers: { 'Cache-Control': 'no-store' } });
   }
 
   const cache = caches.default;

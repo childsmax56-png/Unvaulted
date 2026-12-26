@@ -47,7 +47,7 @@ export const shadygoldConfig: ArtistConfig = {
     "The Eminem Show": "https://i.ibb.co/zVBvKdWb/cell-Image-531726349-8.jpg",
     "8 Mile Soundtrack": "https://i.ibb.co/Rp8sGSHB/cell-Image-531726349-9.jpg",
     "D12 World": "https://i.ibb.co/JjwxSh94/cell-Image-531726349-10.jpg",
-    "Encore": "https://i.ibb.co/sJcmbMkL/cell-Image-531726349-11.jpg",
+    "Encore": "/shadygold/art/encore-tile.png",
     "Curtain Call": "https://i.ibb.co/0j6n3KGT/cell-Image-531726349-12.jpg",
     "Unknown Album": "https://i.ibb.co/YMrqkWh/D12-Playlist-0.jpg",
     "The Re-Up": "https://i.ibb.co/N6LMgz1x/cell-Image-531726349-13.jpg",
