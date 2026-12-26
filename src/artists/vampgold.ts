@@ -19,6 +19,13 @@ const defaultTagTooltips = {
 
 export const vampgoldConfig: ArtistConfig = {
   slug: 'vampgold',
+  // Demoted to an alternate now that cartigold (Carti Tracker Hub's sheet) is
+  // the main Carti tracker. Still fully functional at /vampgold/, just off the
+  // landing grid/search. Reachable via the picker on cartigold's card.
+  hidden: true,
+  alternateTrackers: [
+    { slug: 'cartigold', label: 'Main' },
+  ],
   hasRemixesTab: true,
   hasGroupbuysTab: true,
   hasAlbumCopiesTab: true,

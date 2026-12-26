@@ -3051,6 +3051,8 @@ export const SOCIALS_DATA: Record<string, SocialEntry[]> = {
   ]
 };
 
+SOCIALS_DATA.cartigold = SOCIALS_DATA.vampgold;
+
 export function hasSocials(slug: string): boolean {
   return (SOCIALS_DATA[slug]?.length ?? 0) > 0;
 }

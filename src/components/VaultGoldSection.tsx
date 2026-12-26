@@ -13,6 +13,7 @@ const USER_KEY = 'vg_user';
 // slug → localStorage prefix for every tracker
 const TRACKER_PREFIXES: Record<string, string> = {
   yzygold: 'yzygold_',
+  cartigold: 'cartigold_',
   vampgold: 'vampgold_',
   kdotgold: 'kdotgold_',
   drizzygold: 'drizzygold_',

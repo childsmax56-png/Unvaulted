@@ -49,6 +49,7 @@ const COMMENT_GROUPS: string[][] = [
   // still show on the other Ye trackers.
   ['yegold', 'yzygold', 'yelolgold', 'yecomgold'],
   ['travisgold', 'cactigold'],
+  ['cartigold', 'vampgold'],
 ];
 
 export function commentGroup(tracker: string): string[] {

@@ -188,6 +188,22 @@ const IMPORTED_SOURCES: Record<string, ImportedSource> = {
       recent: t('1666034300', 'unreleased', '🆕 Recent'),
     },
   },
+  cartigold: {
+    // Playboi Carti Tracker [CTH]: the CSV export 401s — read the tabs through
+    // the Sheets API (titles keep the sheet's emoji prefixes)
+    sheetId: '1ivoRJskby8zykhH_szifY4a1HIQCTnVh6c2WfIfMbkM',
+    tabs: {
+      unreleased: t('0', 'unreleased', '💿 Unreleased'),
+      released: t('81595546', 'released', '📻 Released'),
+      recent: t('1962169030', 'unreleased', '🆕 Recent'),
+      stems: t('1949427796', 'stems', '🎙️ Stems'),
+      fakes: t('1412910635', 'fakes', '❌ Fakes'),
+      'album-copies': t('1615857863', 'passthrough', '💾 Album Copies'),
+      art: t('487023460', 'passthrough', '🖼️ Art'),
+      misc: t('1255086025', 'passthrough', '📂Misc'),
+      'music-videos': t('730890133', 'passthrough', '🎥 Music Videos (CA)'),
+    },
+  },
   ninegold: {
     // the sheet's CSV export 401s — read the tabs through the Sheets API
     sheetId: '16JZhKfPIpxjmGvvmgE8fV8H5LWLMFFvV5yvy6UZJccI',
@@ -471,8 +487,9 @@ function buildUnreleased(rows: Row[], artist: string): Row[] {
     name: nameI,
     notes: notesI,
     tlen: col(h, ['track', 'length']) || col(h, ['length'], ['available', 'full']),
-    file: col(h, ['file', 'date']) || col(h, ['obtained']),
-    leak: col(h, ['leak', 'date']),
+    // (Carti's CTH sheet: "Recording Date" / "Surface Date")
+    file: col(h, ['file', 'date']) || col(h, ['obtained']) || col(h, ['recording', 'date']),
+    leak: col(h, ['leak', 'date']) || col(h, ['surface', 'date']),
     avail: col(h, ['available']) || col(h, ['portion']) || col(h, ['availability']),
     qual: col(h, ['quality']),
     link: col(h, ['link']) || col(h, ['source']),
@@ -616,8 +633,8 @@ function buildStems(rows: Row[]): Row[] {
   const ci = {
     name: col(h, ['name']) || col(h, ['title']),
     notes: col(h, ['note']) || col(h, ['info']),
-    file: col(h, ['file', 'date']),
-    leak: col(h, ['leak', 'date']),
+    file: col(h, ['file', 'date']) || col(h, ['recording', 'date']),
+    leak: col(h, ['leak', 'date']) || col(h, ['surface', 'date']),
     full: col(h, ['full', 'length']) || col(h, ['length'], ['available']),
     bpm: col(h, ['bpm']),
     avail: col(h, ['available']) || col(h, ['portion']),

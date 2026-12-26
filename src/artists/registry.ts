@@ -4,6 +4,7 @@ import { yegoldConfig } from './yegold';
 import { yecomgoldConfig } from './yecomgold';
 import { promogoldConfig } from './promogold';
 import { vampgoldConfig } from './vampgold';
+import { cartigoldConfig } from './cartigold';
 import { kdotgoldConfig } from './kdotgold';
 import { drizzygoldConfig } from './drizzygold';
 import { xgoldConfig } from './xgold';
@@ -90,7 +91,8 @@ export const ARTIST_REGISTRY: Record<string, ArtistConfig> = {
   yzygold: yzygoldConfig,        // Ye alt ("Suzy") — hidden, reachable via yegold's picker
   yecomgold: yecomgoldConfig,    // Ye alt ("yetracker.com") — hidden, reachable via yegold's picker
   promogold: promogoldConfig,    // Ye easter egg — hidden, revealed by searching "unvaulted promo"
-  vampgold: vampgoldConfig,      // Pinned: Playboi Carti
+  cartigold: cartigoldConfig,    // Pinned: Playboi Carti — default tracker (Carti Tracker Hub's sheet)
+  vampgold: vampgoldConfig,      // Carti alt ("VAMPgold") — hidden, reachable via cartigold's picker
   wolfgold: wolfgoldConfig,      // Pinned: Tyler, The Creator
   aapgold: aapgoldConfig,        // Pinned: A$AP Rocky
   drizzygold: drizzygoldConfig,  // Pinned: Drake

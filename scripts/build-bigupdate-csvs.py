@@ -150,6 +150,17 @@ ARTISTS_2026_12B = {
                      "16JZhKfPIpxjmGvvmgE8fV8H5LWLMFFvV5yvy6UZJccI", ""),
 }
 
+# 2026-12c batch — Carti's "Playboi Carti Tracker [CTH]", the main Carti tracker
+# (vampgold is its alternate). Export 401s, so tabs were saved from /htmlview.
+ARTISTS_2026_12C = {
+    "carti": ("cartigold", "Playboi Carti", "#8b0000", "C", "Playboi Carti",
+              "1ivoRJskby8zykhH_szifY4a1HIQCTnVh6c2WfIfMbkM", "CTH"),
+}
+
+# Configs edited by hand after import: re-running a batch refreshes their data
+# but leaves src/artists/<slug>.ts alone.
+HAND_TUNED_CONFIGS = {"cartigold"}
+
 BATCHES = {
     "bigupdate": (SRC_ROOT, ARTISTS),
     "2026-10": (os.path.expanduser("~/Downloads/new trackers 2026-10"), ARTISTS_2026_10),
@@ -158,6 +169,7 @@ BATCHES = {
     "2026-10d": (os.path.expanduser("~/Downloads/new trackers 2026-10d"), ARTISTS_2026_10D),
     "2026-12": (os.path.expanduser("~/Downloads/new trackers 2026-12"), ARTISTS_2026_12),
     "2026-12b": (os.path.expanduser("~/Downloads/new trackers 2026-12"), ARTISTS_2026_12B),
+    "2026-12c": (os.path.expanduser("~/Downloads/new trackers 2026-12c"), ARTISTS_2026_12C),
 }
 
 RELEASED_VALID = {"Feature", "Production", "Single", "Album Track",
@@ -523,8 +535,9 @@ def build_unreleased(rows, fixes=None):
         "name": name_i,
         "notes": notes_i,
         "tlen": col(h, "track", "length") or col(h, "length", exclude=("available", "full")),
-        "file": col(h, "file", "date") or col(h, "obtained"),
-        "leak": col(h, "leak", "date"),
+        # (Carti's CTH sheet: "Recording Date" / "Surface Date")
+        "file": col(h, "file", "date") or col(h, "obtained") or col(h, "recording", "date"),
+        "leak": col(h, "leak", "date") or col(h, "surface", "date"),
         "avail": col(h, "available") or col(h, "portion") or col(h, "availability"),
         "qual": col(h, "quality"),
         "link": col(h, "link") or col(h, "source"),
@@ -642,8 +655,8 @@ def build_stems(rows):
     ci = {
         "name": (col(h, "name") or col(h, "title")),
         "notes": col(h, "note") or col(h, "info"),
-        "file": col(h, "file", "date"),
-        "leak": col(h, "leak", "date"),
+        "file": col(h, "file", "date") or col(h, "recording", "date"),
+        "leak": col(h, "leak", "date") or col(h, "surface", "date"),
         "full": col(h, "full", "length") or col(h, "length", exclude=("available",)),
         "bpm": col(h, "bpm"),
         "avail": col(h, "available") or col(h, "portion"),
@@ -1016,6 +1029,9 @@ def process(folder, meta, src_root=SRC_ROOT):
     covers = json.load(open(covers_path, encoding="utf-8")) if os.path.exists(covers_path) else {}
     cfg = gen_config(slug, name, accent, letter, label, eras, flags, sheet_id, creator, covers, era_meta,
                      members)
+    if slug in HAND_TUNED_CONFIGS:
+        print(f"    src/artists/{slug}.ts: hand-tuned, left as is ({len(eras)} eras in data)")
+        return slug
     with open(os.path.join(ROOT, "src", "artists", f"{slug}.ts"), "w", encoding="utf-8") as f:
         f.write(cfg)
     print(f"    src/artists/{slug}.ts: {len(eras)} eras")

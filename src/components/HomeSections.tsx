@@ -293,7 +293,7 @@ export function ListenTogetherSection() {
 const PINNED_VIEWS: [slug: string, views: number][] = [
   ['yegold', 200_000],
   ['frankgold', 175_000],
-  ['vampgold', 150_000],
+  ['cartigold', 150_000],
   ['wolfgold', 150_000],
 ];
 const OTHER_VIEWS = [97_400, 91_200, 84_800, 79_100, 73_600];
